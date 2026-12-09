@@ -1,33 +1,49 @@
 import path from 'path'
-import { defineConfig, loadEnv } from 'vite'
+import { loadEnv } from 'vite'
+import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+const envDir = path.resolve(__dirname, '..')
+
 function resolveAllowedHosts(env: Record<string, string>): string[] {
   const hosts = new Set(['localhost', '127.0.0.1'])
-  const publicHost = env.VITE_APP_PUBLIC_HOST?.trim()
-  if (publicHost) hosts.add(publicHost)
-  for (const part of (env.VITE_ALLOWED_HOSTS ?? '').split(',')) {
+  for (const part of (env.WEB_ALLOWED_HOSTS ?? '').split(',')) {
     const host = part.trim()
     if (host) hosts.add(host)
   }
   return [...hosts]
 }
 
+function parsePort(name: string, value: string | undefined, fallback: string): number {
+  const port = Number(value || fallback)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`${name} must be a valid port number`)
+  }
+  return port
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '')
-  // Default matches frontend/.env.example so CI/production builds work without a local .env.
-  const port = Number(env.VITE_PORT || '5143')
-  const apiTarget = env.VITE_DEV_API_TARGET
-  const host = env.VITE_HOST || '127.0.0.1'
+  // The repository-root .env is read for dev-server settings only. Vite exposes just
+  // VITE_-prefixed variables to client code (default envPrefix), and none are used.
+  // Defaults keep CI/production builds working when no .env exists.
+  const env = loadEnv(mode, envDir, '')
+  const port = parsePort('WEB_PORT', env.WEB_PORT, '5143')
+  const apiPort = parsePort('API_PORT', env.API_PORT, '8888')
+  const host = env.WEB_HOST || '127.0.0.1'
   const allowedHosts = resolveAllowedHosts(env)
-
-  if (!Number.isInteger(port) || port <= 0) {
-    throw new Error('VITE_PORT must be a valid port number')
+  const proxy = {
+    '/api': {
+      target: `http://127.0.0.1:${apiPort}`,
+      changeOrigin: true,
+      // Forward the real client address (uvicorn trusts proxy headers from 127.0.0.1).
+      xfwd: true,
+    },
   }
 
   return {
+    envDir,
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
@@ -38,16 +54,23 @@ export default defineConfig(({ mode }) => {
       host,
       port,
       allowedHosts,
-      proxy: {
-        '/api/v2': {
-          target: apiTarget,
-          changeOrigin: true,
-        },
-      },
+      proxy,
     },
     preview: {
       host,
       port,
+      allowedHosts,
+      proxy,
+    },
+    build: {
+      // Production CSP has no data: in font-src, so fonts must stay separate files.
+      assetsInlineLimit: (file: string) => (/\.woff2?$/.test(file) ? false : undefined),
+    },
+    test: {
+      // Pure library tests run in node; component tests opt in with `// @vitest-environment jsdom`.
+      environment: 'node',
+      setupFiles: ['./src/test/setup.ts'],
+      css: false,
     },
   }
 })

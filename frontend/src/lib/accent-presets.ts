@@ -1,131 +1,67 @@
-export type AccentId = 'sky' | 'violet' | 'emerald' | 'amber' | 'red'
+export type AccentId = 'ultramarine' | 'teal' | 'violet' | 'magenta' | 'amber'
 
 export const ACCENT_STORAGE_KEY = 'app-accent'
 
 export interface AccentTokens {
+  /** Accent used for text, focus rings and primary buttons. */
   primary: string
+  /** Text colour on a primary button. */
   primaryForeground: string
-  accent: string
-  accentForeground: string
-  ring: string
 }
 
 export interface AccentPreset {
   id: AccentId
   label: string
-  swatch: string
   light: AccentTokens
   dark: AccentTokens
 }
 
+/**
+ * Presets keep WCAG AA (4.5:1) for the accent as text on the page and panel backgrounds and
+ * for the button label on the accent, in both themes (verified in accent-presets.test.ts).
+ */
 export const ACCENT_PRESETS: AccentPreset[] = [
   {
-    id: 'sky',
-    label: 'Sky',
-    swatch: '#38bdf8',
-    light: {
-      primary: 'oklch(0.55 0.14 230)',
-      primaryForeground: 'oklch(0.985 0 0)',
-      accent: 'oklch(0.6 0.12 230)',
-      accentForeground: 'oklch(0.985 0 0)',
-      ring: 'oklch(0.55 0.14 230)',
-    },
-    dark: {
-      primary: 'oklch(0.7 0.14 230)',
-      primaryForeground: 'oklch(0.145 0 0)',
-      accent: 'oklch(0.55 0.12 230)',
-      accentForeground: 'oklch(0.985 0 0)',
-      ring: 'oklch(0.7 0.14 230)',
-    },
+    id: 'ultramarine',
+    label: 'Ultramarine',
+    light: { primary: '#4453d6', primaryForeground: '#ffffff' },
+    dark: { primary: '#7b8cff', primaryForeground: '#1a1e24' },
+  },
+  {
+    id: 'teal',
+    label: 'Teal',
+    light: { primary: '#0f766e', primaryForeground: '#ffffff' },
+    dark: { primary: '#2dd4bf', primaryForeground: '#1a1e24' },
   },
   {
     id: 'violet',
     label: 'Violet',
-    swatch: '#8b5cf6',
-    light: {
-      primary: 'oklch(0.5 0.2 290)',
-      primaryForeground: 'oklch(0.985 0 0)',
-      accent: 'oklch(0.55 0.18 290)',
-      accentForeground: 'oklch(0.985 0 0)',
-      ring: 'oklch(0.5 0.2 290)',
-    },
-    dark: {
-      primary: 'oklch(0.65 0.2 290)',
-      primaryForeground: 'oklch(0.145 0 0)',
-      accent: 'oklch(0.55 0.18 290)',
-      accentForeground: 'oklch(0.985 0 0)',
-      ring: 'oklch(0.65 0.2 290)',
-    },
+    light: { primary: '#7c3aed', primaryForeground: '#ffffff' },
+    dark: { primary: '#a78bfa', primaryForeground: '#1a1e24' },
   },
   {
-    id: 'emerald',
-    label: 'Emerald',
-    swatch: '#10b981',
-    light: {
-      primary: 'oklch(0.55 0.15 160)',
-      primaryForeground: 'oklch(0.985 0 0)',
-      accent: 'oklch(0.6 0.13 160)',
-      accentForeground: 'oklch(0.985 0 0)',
-      ring: 'oklch(0.55 0.15 160)',
-    },
-    dark: {
-      primary: 'oklch(0.7 0.15 160)',
-      primaryForeground: 'oklch(0.145 0 0)',
-      accent: 'oklch(0.55 0.13 160)',
-      accentForeground: 'oklch(0.985 0 0)',
-      ring: 'oklch(0.7 0.15 160)',
-    },
+    id: 'magenta',
+    label: 'Magenta',
+    light: { primary: '#be185d', primaryForeground: '#ffffff' },
+    dark: { primary: '#f472b6', primaryForeground: '#1a1e24' },
   },
   {
     id: 'amber',
     label: 'Amber',
-    swatch: '#f59e0b',
-    light: {
-      primary: 'oklch(0.65 0.16 75)',
-      primaryForeground: 'oklch(0.2 0 0)',
-      accent: 'oklch(0.7 0.14 75)',
-      accentForeground: 'oklch(0.2 0 0)',
-      ring: 'oklch(0.65 0.16 75)',
-    },
-    dark: {
-      primary: 'oklch(0.75 0.16 75)',
-      primaryForeground: 'oklch(0.145 0 0)',
-      accent: 'oklch(0.65 0.14 75)',
-      accentForeground: 'oklch(0.985 0 0)',
-      ring: 'oklch(0.75 0.16 75)',
-    },
-  },
-  {
-    id: 'red',
-    label: 'Red',
-    swatch: '#ef4444',
-    light: {
-      primary: 'oklch(0.55 0.2 25)',
-      primaryForeground: 'oklch(0.985 0 0)',
-      accent: 'oklch(0.6 0.18 25)',
-      accentForeground: 'oklch(0.985 0 0)',
-      ring: 'oklch(0.55 0.2 25)',
-    },
-    dark: {
-      primary: 'oklch(0.65 0.2 25)',
-      primaryForeground: 'oklch(0.145 0 0)',
-      accent: 'oklch(0.55 0.18 25)',
-      accentForeground: 'oklch(0.985 0 0)',
-      ring: 'oklch(0.65 0.2 25)',
-    },
+    light: { primary: '#a95b05', primaryForeground: '#ffffff' },
+    dark: { primary: '#f5b342', primaryForeground: '#1a1e24' },
   },
 ]
 
-export const DEFAULT_ACCENT_ID: AccentId = 'sky'
+export const DEFAULT_ACCENT_ID: AccentId = 'ultramarine'
 
 export function loadAccentId(): AccentId {
   try {
-    const stored = localStorage.getItem(ACCENT_STORAGE_KEY) as AccentId | null
-    if (stored && ACCENT_PRESETS.some((p) => p.id === stored)) {
-      return stored
-    }
+    const stored = localStorage.getItem(ACCENT_STORAGE_KEY)
+    const match = ACCENT_PRESETS.find((preset) => preset.id === stored)
+    if (match) return match.id
   } catch {
-    /* ignore */
+    // Storage unavailable: use the default accent.
   }
   return DEFAULT_ACCENT_ID
 }
@@ -134,23 +70,17 @@ export function saveAccentId(id: AccentId): void {
   try {
     localStorage.setItem(ACCENT_STORAGE_KEY, id)
   } catch {
-    /* ignore */
+    // The preference simply will not persist.
   }
 }
 
+/** Override the interactive accent on <html>; status colours are never touched. */
 export function applyAccentTokens(id: AccentId, mode: 'light' | 'dark'): void {
   const preset = ACCENT_PRESETS.find((p) => p.id === id) ?? ACCENT_PRESETS[0]
   const tokens = mode === 'dark' ? preset.dark : preset.light
   const root = document.documentElement
-
   root.style.setProperty('--primary', tokens.primary)
-  root.style.setProperty('--accent', tokens.accent)
-  root.style.setProperty('--color-primary', tokens.primary)
-  root.style.setProperty('--color-primary-foreground', tokens.primaryForeground)
-  root.style.setProperty('--color-accent', tokens.accent)
-  root.style.setProperty('--color-accent-foreground', tokens.accentForeground)
-  root.style.setProperty('--color-ring', tokens.ring)
-  root.style.setProperty('--sidebar-primary', tokens.primary)
-  root.style.setProperty('--sidebar-ring', tokens.ring)
+  root.style.setProperty('--primary-foreground', tokens.primaryForeground)
+  root.style.setProperty('--ring', tokens.primary)
   root.dataset.accent = id
 }

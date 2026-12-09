@@ -1,343 +1,250 @@
+import type { components, paths } from '@/lib/api-schema'
+import { ApiError } from '@/lib/api-error'
+import { LOGIN_PATH, createAuthFetch, createTokenStore, loginRedirectTarget } from '@/lib/auth-http'
+
+export { ApiError } from '@/lib/api-error'
+
 export const API_BASE = '/api/v2'
 
-export interface ApiErrorBody {
-  error?: { code?: string; message?: string; request_id?: string }
-  detail?: string | { msg?: string }[]
+export const tokenStore = createTokenStore(
+  typeof sessionStorage === 'undefined' ? undefined : sessionStorage,
+)
+
+function redirectToLogin() {
+  if (window.location.pathname !== LOGIN_PATH) {
+    const current = window.location.pathname + window.location.search
+    window.location.assign(loginRedirectTarget(current))
+  }
 }
 
-async function fetchWithAuth(url: string, options: RequestInit = {}) {
-  const response = await fetch(url, { ...options, credentials: 'include' })
+const fetchWithAuth = createAuthFetch({
+  fetchFn: (input, init) => fetch(input, init),
+  store: tokenStore,
+  onUnauthorized: redirectToLogin,
+})
 
-  if (response.status === 401) {
-    if (window.location.pathname !== '/login') {
-      window.location.href = '/login'
-    }
+// --- Types derived from the generated OpenAPI schema ---------------------------------------
+
+type Schemas = components['schemas']
+type Method = 'get' | 'post' | 'patch' | 'delete'
+
+type JsonContent<R> = R extends { content: { 'application/json': infer J } } ? J : never
+type OkJson<P extends keyof paths, M extends Method> =
+  paths[P] extends Record<M, infer Op>
+    ? Op extends { responses: infer R }
+      ? R extends { 200: infer Ok }
+        ? JsonContent<Ok>
+        : R extends { 201: infer Created }
+          ? JsonContent<Created>
+          : never
+      : never
+    : never
+type JsonBody<P extends keyof paths, M extends Method> =
+  paths[P] extends Record<M, infer Op>
+    ? Op extends { requestBody: { content: { 'application/json': infer B } } }
+      ? B
+      : never
+    : never
+
+export type ServiceStatus = Schemas['ServiceStatus']
+export type AdminContainerStatus = Schemas['AdminContainerStatus']
+export type AdminAccess = Schemas['AdminAccess']
+export type ServiceOverview = Schemas['ServiceOverview']
+export type OverviewMetric = Schemas['OverviewMetric']
+export type ServicesOverviewResponse = Schemas['ServicesOverviewResponse']
+export type ServiceLogsResponse = Schemas['ServiceLogsResponse']
+export type ServiceActionResponse = Schemas['ServiceActionResponse']
+export type ServiceAction = ServiceActionResponse['action']
+export type ContainerSummary = Schemas['ContainerSummary']
+export type ContainersHealthResponse = Schemas['ContainersHealthResponse']
+export type ContainerHealthItem = Schemas['ContainerHealthItem']
+export type InfraUser = Schemas['PublicUser']
+export type TokenResponse = Schemas['TokenResponse']
+export type ResourceCreated = Schemas['ResourceCreated']
+
+export type ServiceInfoResponse = OkJson<'/api/v2/services/{name}/info', 'get'>
+export type ServiceInfoName = ServiceInfoResponse['name']
+export type ServiceInfoFor<N extends ServiceInfoName> = Extract<ServiceInfoResponse, { name: N }>
+
+export type PostgresQueryRequest = Schemas['PostgresQueryRequest']
+export type PostgresQueryResponse = Schemas['PostgresQueryResponse']
+export type RedisQueryRequest = Schemas['RedisQueryRequest']
+export type RedisQueryResponse = Schemas['RedisQueryResponse']
+export type MongoQueryRequest = JsonBody<'/api/v2/services/mongodb/query', 'post'>
+export type MongoQueryResponse = OkJson<'/api/v2/services/mongodb/query', 'post'>
+export type QdrantQueryRequest = JsonBody<'/api/v2/services/qdrant/query', 'post'>
+export type QdrantQueryResponse = OkJson<'/api/v2/services/qdrant/query', 'post'>
+export type RustFSQueryRequest = JsonBody<'/api/v2/services/rustfs/query', 'post'>
+export type RustFSQueryResponse = OkJson<'/api/v2/services/rustfs/query', 'post'>
+export type Neo4jQueryRequest = JsonBody<'/api/v2/services/neo4j/query', 'post'>
+export type Neo4jQueryResponse = OkJson<'/api/v2/services/neo4j/query', 'post'>
+export type OpenSearchQueryRequest = JsonBody<'/api/v2/services/opensearch/query', 'post'>
+export type OpenSearchQueryResponse = OkJson<'/api/v2/services/opensearch/query', 'post'>
+
+// --- Request helper -------------------------------------------------------------------------
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  body?: unknown
+  query?: Record<string, string | number | boolean | undefined>
+  signal?: AbortSignal
+}
+
+function withQuery(path: string, query: RequestOptions['query']): string {
+  if (!query) return path
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(key, String(value))
   }
+  const suffix = params.toString()
+  return suffix ? `${path}?${suffix}` : path
+}
 
-  if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as ApiErrorBody
-    const validation = Array.isArray(body.detail)
-      ? body.detail.map((item) => item.msg).filter(Boolean).join(', ')
-      : undefined
-    throw new Error(
-      body.error?.message || validation ||
-        (typeof body.detail === 'string' ? body.detail : undefined) ||
-        `Request failed (${response.status})`
+/**
+ * The single place that talks to the API: adds auth, serialises JSON, turns every failure
+ * (including network errors) into an ApiError and returns `undefined` for 204 responses.
+ * Callers declare the response type from the generated schema; the server validates
+ * requests, so the response shape is the contract.
+ */
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  const init: RequestInit = { method: options.method ?? 'GET', headers, signal: options.signal }
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    init.body = JSON.stringify(options.body)
+  }
+  let response: Response
+  try {
+    response = await fetchWithAuth(withQuery(`${API_BASE}${path}`, options.query), init)
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ApiError(
+      0,
+      'network_error',
+      'Could not reach Infra Hub. Check your connection and try again.',
     )
   }
-
-  return response
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
 }
 
-export interface ServiceStatus {
-  name: string
-  display_name: string
-  running: boolean
-  healthy: boolean
-  container_id: string | null
-  container_name: string | null
-  status: string
-  ports: string[]
-  admin_url: string | null
-  admin: AdminContainerStatus | null
+const enc = encodeURIComponent
+
+// --- Services -------------------------------------------------------------------------------
+
+export const getServicesOverview = (signal?: AbortSignal) =>
+  request<ServicesOverviewResponse>('/services/overview', { signal })
+
+export function getServiceInfo<N extends ServiceInfoName>(
+  name: N,
+  signal?: AbortSignal,
+): Promise<ServiceInfoFor<N>> {
+  return request<ServiceInfoFor<N>>(`/services/${enc(name)}/info`, { signal })
 }
 
-export interface AdminContainerStatus {
-  container_name: string
-  running: boolean
-  healthy: boolean
-  status: string
-}
+export const getServiceLogs = (name: string, tail = 100, signal?: AbortSignal) =>
+  request<ServiceLogsResponse>(`/services/${enc(name)}/logs`, { query: { tail }, signal })
 
-export interface AllServicesResponse {
-  services: ServiceStatus[]
-  total: number
-  healthy: number
-  unhealthy: number
-}
+export const runServiceAction = (name: string, action: ServiceAction) =>
+  request<ServiceActionResponse>(`/services/${enc(name)}/${action}`, { method: 'POST' })
 
-export interface ServiceHealth {
-  healthy: boolean
-  message: string
-  details: Record<string, unknown>
-}
+/** Admin UI containers only start and stop; there is no restart endpoint. */
+export const runAdminAction = (name: string, action: 'start' | 'stop') =>
+  request<ServiceActionResponse>(`/services/${enc(name)}/admin/${action}`, { method: 'POST' })
 
-export interface ServiceInfo {
-  name: string
-  info: Record<string, unknown>
-}
+// --- Containers -----------------------------------------------------------------------------
 
-export interface PostgresQueryResponse {
-  success: boolean
-  database?: string
-  row_count?: number
-  columns?: string[]
-  rows?: Record<string, unknown>[]
-  command?: string | null
-  truncated?: boolean
-  error?: string
-}
+export const getInfraContainers = (signal?: AbortSignal) =>
+  request<ContainerSummary[]>('/containers/infra', { signal })
 
-export interface ServiceQueryResponse {
-  success: boolean
-  error?: string
-  count?: number
-  result?: unknown
-  [key: string]: unknown
-}
+export const getContainersHealth = (signal?: AbortSignal) =>
+  request<ContainersHealthResponse>('/containers/health', { signal })
 
-export interface ContainerInfo {
-  id: string
-  name: string
-  image: string
-  status: string
-  state: string
-  created: string | null
-  ports: string[]
-  labels: Record<string, string>
-}
+export const runContainerAction = (id: string, action: ServiceAction) =>
+  request<ServiceActionResponse>(`/containers/${enc(id)}/${action}`, { method: 'POST' })
 
-export interface ServiceAction {
-  success: boolean
-  action: 'start' | 'stop' | 'restart'
-  message: string
-  service: string
-  containers: Array<{
-    name: string
-    state: string
-    healthy: boolean
-    health: string
-  }>
-}
+// --- Service queries and resources ----------------------------------------------------------
 
-// Health endpoints
-export async function checkHealth(): Promise<{ status: string }> {
-  const res = await fetchWithAuth(`${API_BASE}/health`)
-  return res.json()
-}
+export const postgresQuery = (body: PostgresQueryRequest) =>
+  request<PostgresQueryResponse>('/services/postgres/query', { method: 'POST', body })
 
-// Services endpoints
-export async function getServices(): Promise<AllServicesResponse> {
-  const res = await fetchWithAuth(`${API_BASE}/services`)
-  return res.json()
-}
+export const redisQuery = (body: RedisQueryRequest) =>
+  request<RedisQueryResponse>('/services/redis/query', { method: 'POST', body })
 
-export async function getService(name: string): Promise<ServiceStatus> {
-  const res = await fetchWithAuth(`${API_BASE}/services/${name}`)
-  return res.json()
-}
+export const mongodbQuery = (body: MongoQueryRequest) =>
+  request<MongoQueryResponse>('/services/mongodb/query', { method: 'POST', body })
 
-export async function getServiceHealth(name: string): Promise<ServiceHealth> {
-  const res = await fetchWithAuth(`${API_BASE}/services/${name}/health`)
-  return res.json()
-}
+export const qdrantQuery = (body: QdrantQueryRequest) =>
+  request<QdrantQueryResponse>('/services/qdrant/query', { method: 'POST', body })
 
-export async function getServiceInfo(name: string): Promise<ServiceInfo> {
-  const res = await fetchWithAuth(`${API_BASE}/services/${name}/info`)
-  return res.json()
-}
+export const rustfsQuery = (body: RustFSQueryRequest) =>
+  request<RustFSQueryResponse>('/services/rustfs/query', { method: 'POST', body })
 
-export async function startService(name: string): Promise<ServiceAction> {
-  const res = await fetchWithAuth(`${API_BASE}/services/${name}/start`, { method: 'POST' })
-  return res.json()
-}
+export const neo4jQuery = (body: Neo4jQueryRequest) =>
+  request<Neo4jQueryResponse>('/services/neo4j/query', { method: 'POST', body })
 
-export async function stopService(name: string): Promise<ServiceAction> {
-  const res = await fetchWithAuth(`${API_BASE}/services/${name}/stop`, { method: 'POST' })
-  return res.json()
-}
+export const opensearchQuery = (body: OpenSearchQueryRequest) =>
+  request<OpenSearchQueryResponse>('/services/opensearch/query', { method: 'POST', body })
 
-export async function restartService(name: string): Promise<ServiceAction> {
-  const res = await fetchWithAuth(`${API_BASE}/services/${name}/restart`, { method: 'POST' })
-  return res.json()
-}
+export const createPostgresDatabase = (name: string) =>
+  request<ResourceCreated>(`/services/postgres/databases/${enc(name)}`, { method: 'POST' })
 
-export async function startServiceAdmin(name: string): Promise<ServiceAction> {
-  const res = await fetchWithAuth(`${API_BASE}/services/${name}/admin/start`, { method: 'POST' })
-  return res.json()
-}
+export const dropPostgresDatabase = (name: string) =>
+  request<void>(`/services/postgres/databases/${enc(name)}`, { method: 'DELETE' })
 
-export async function stopServiceAdmin(name: string): Promise<ServiceAction> {
-  const res = await fetchWithAuth(`${API_BASE}/services/${name}/admin/stop`, { method: 'POST' })
-  return res.json()
-}
+export const createRustFSBucket = (name: string) =>
+  request<ResourceCreated>(`/services/rustfs/buckets/${enc(name)}`, { method: 'POST' })
 
-export async function getServiceLogs(name: string, tail = 100): Promise<{ logs: string; lines: number }> {
-  const res = await fetchWithAuth(`${API_BASE}/services/${name}/logs?tail=${tail}`)
-  return res.json()
-}
+export const dropRustFSBucket = (name: string) =>
+  request<void>(`/services/rustfs/buckets/${enc(name)}`, { method: 'DELETE' })
 
-// Containers endpoints
-export async function getContainers(): Promise<ContainerInfo[]> {
-  const res = await fetchWithAuth(`${API_BASE}/containers`)
-  return res.json()
-}
+export const dropMongoDatabase = (name: string) =>
+  request<void>(`/services/mongodb/databases/${enc(name)}`, { method: 'DELETE' })
 
-export async function getInfraContainers(): Promise<ContainerInfo[]> {
-  const res = await fetchWithAuth(`${API_BASE}/containers/infra`)
-  return res.json()
-}
+export const dropQdrantCollection = (name: string) =>
+  request<void>(`/services/qdrant/collections/${enc(name)}`, { method: 'DELETE' })
 
-export async function startContainer(id: string): Promise<ServiceAction> {
-  const res = await fetchWithAuth(`${API_BASE}/containers/${id}/start`, { method: 'POST' })
-  return res.json()
-}
+export const dropOpenSearchIndex = (name: string) =>
+  request<void>(`/services/opensearch/indices/${enc(name)}`, { method: 'DELETE' })
 
-export async function stopContainer(id: string): Promise<ServiceAction> {
-  const res = await fetchWithAuth(`${API_BASE}/containers/${id}/stop`, { method: 'POST' })
-  return res.json()
-}
+// --- Auth -----------------------------------------------------------------------------------
 
-export async function restartContainer(id: string): Promise<ServiceAction> {
-  const res = await fetchWithAuth(`${API_BASE}/containers/${id}/restart`, { method: 'POST' })
-  return res.json()
-}
+export const getMe = () => request<InfraUser>('/auth/me')
 
-// Deep service actions (simplified)
-export async function redisQuery(command: string, args: unknown[] = []): Promise<ServiceQueryResponse> {
-  const res = await fetchWithAuth(`${API_BASE}/services/redis/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ command, args }),
-  })
-  return res.json()
-}
-
-export async function mongodbQuery(action: string, params: Record<string, unknown> = {}): Promise<ServiceQueryResponse> {
-  const res = await fetchWithAuth(`${API_BASE}/services/mongodb/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, params }),
-  })
-  return res.json()
-}
-
-export async function minioQuery(action: string, params: Record<string, unknown> = {}): Promise<ServiceQueryResponse> {
-  const res = await fetchWithAuth(`${API_BASE}/services/minio/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, params }),
-  })
-  return res.json()
-}
-
-export async function qdrantQuery(action: string, params: Record<string, unknown> = {}): Promise<ServiceQueryResponse> {
-  const res = await fetchWithAuth(`${API_BASE}/services/qdrant/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, params }),
-  })
-  return res.json()
-}
-
-export async function neo4jQuery(action: string, params: Record<string, unknown> = {}): Promise<ServiceQueryResponse> {
-  const res = await fetchWithAuth(`${API_BASE}/services/neo4j/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, params }),
-  })
-  return res.json()
-}
-
-export async function opensearchQuery(action: string, params: Record<string, unknown> = {}): Promise<ServiceQueryResponse> {
-  const res = await fetchWithAuth(`${API_BASE}/services/opensearch/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, params }),
-  })
-  return res.json()
-}
-
-export async function createPostgresDB(name: string): Promise<{ success: boolean }> {
-  const res = await fetchWithAuth(`${API_BASE}/services/postgres/databases/${name}`, { method: 'POST' })
-  return res.json()
-}
-
-export async function dropPostgresDB(name: string): Promise<{ success: boolean }> {
-  const res = await fetchWithAuth(`${API_BASE}/services/postgres/databases/${name}`, { method: 'DELETE' })
-  return res.json()
-}
-
-export async function postgresQuery(query: string, database?: string): Promise<PostgresQueryResponse> {
-  const res = await fetchWithAuth(`${API_BASE}/services/postgres/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, database }),
-  })
-  return res.json()
-}
-
-export async function createMinioBucket(name: string): Promise<{ success: boolean }> {
-  const res = await fetchWithAuth(`${API_BASE}/services/minio/buckets/${name}`, { method: 'POST' })
-  return res.json()
-}
-
-export async function dropMinioBucket(name: string): Promise<{ success: boolean }> {
-  const res = await fetchWithAuth(`${API_BASE}/services/minio/buckets/${name}`, { method: 'DELETE' })
-  return res.json()
-}
-
-export async function dropMongoDBDB(name: string): Promise<{ success: boolean }> {
-  const res = await fetchWithAuth(`${API_BASE}/services/mongodb/databases/${name}`, { method: 'DELETE' })
-  return res.json()
-}
-
-export async function deleteQdrantCollection(name: string): Promise<{ success: boolean }> {
-  const res = await fetchWithAuth(`${API_BASE}/services/qdrant/collections/${name}`, { method: 'DELETE' })
-  return res.json()
-}
-
-export async function deleteOpenSearchIndex(name: string): Promise<{ success: boolean }> {
-  const res = await fetchWithAuth(`${API_BASE}/services/opensearch/indices/${name}`, { method: 'DELETE' })
-  return res.json()
-}
-
-export interface InfraUser {
-  id: number
-  email: string
-  name: string
-  is_active: boolean
-  created_at: string
-  updated_at: string
-}
-
-export async function getMe(): Promise<InfraUser> {
-  const res = await fetchWithAuth(`${API_BASE}/auth/me`)
-  return res.json()
+function storeToken(body: TokenResponse): InfraUser {
+  tokenStore.set(body.access_token)
+  return body.user
 }
 
 export async function loginUser(email: string, password: string): Promise<InfraUser> {
-  const res = await fetchWithAuth(`${API_BASE}/auth/login`, {
+  const body = await request<TokenResponse>('/auth/login', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: { email, password },
   })
-  return res.json()
+  return storeToken(body)
 }
 
+/** Revokes every token of this account (all devices); the local token is always cleared. */
 export async function logoutUser(): Promise<void> {
-  await fetchWithAuth(`${API_BASE}/auth/logout`, { method: 'POST' })
+  try {
+    await request<void>('/auth/logout', { method: 'POST' })
+  } finally {
+    tokenStore.clear()
+  }
 }
 
-export async function updateProfile(name: string): Promise<InfraUser> {
-  const res = await fetchWithAuth(`${API_BASE}/auth/me/profile`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name }),
-  })
-  return res.json()
-}
+export const updateProfile = (name: string) =>
+  request<InfraUser>('/auth/me/profile', { method: 'PATCH', body: { name } })
 
+/** Other sessions are revoked server-side; the fresh token keeps this tab signed in. */
 export async function changePassword(
   currentPassword: string,
-  newPassword: string
-): Promise<void> {
-  await fetchWithAuth(`${API_BASE}/auth/me/password`, {
+  newPassword: string,
+): Promise<InfraUser> {
+  const body = await request<TokenResponse>('/auth/me/password', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      current_password: currentPassword,
-      new_password: newPassword,
-    }),
+    body: { current_password: currentPassword, new_password: newPassword },
   })
+  return storeToken(body)
 }

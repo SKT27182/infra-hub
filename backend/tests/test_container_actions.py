@@ -2,7 +2,7 @@
 
 import pytest
 
-from infra_docker import DockerClient
+from app.infra_docker import DockerClient
 
 
 class FakeContainer:
@@ -25,7 +25,9 @@ class FakeContainer:
         self.attrs["State"].update(Running=False, Status="exited")
 
     def restart(self) -> None:
-        self.attrs["State"].update(Running=True, Status="running", StartedAt="restarted")
+        self.attrs["State"].update(
+            Running=True, Status="running", StartedAt="restarted"
+        )
 
     def reload(self) -> None:
         return None
@@ -34,7 +36,9 @@ class FakeContainer:
 @pytest.mark.asyncio
 async def test_stop_waits_for_exited_state(monkeypatch: pytest.MonkeyPatch) -> None:
     container = FakeContainer("infra-qdrant", running=True)
-    monkeypatch.setattr(DockerClient, "get_container", classmethod(lambda cls, target: container))
+    monkeypatch.setattr(
+        DockerClient, "get_container", classmethod(lambda cls, target: container)
+    )
 
     result = await DockerClient.perform_action("infra-qdrant", "stop")
 
@@ -49,7 +53,9 @@ async def test_stop_waits_for_exited_state(monkeypatch: pytest.MonkeyPatch) -> N
 @pytest.mark.asyncio
 async def test_unrelated_container_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     container = FakeContainer("unrelated-production-container", running=True)
-    monkeypatch.setattr(DockerClient, "get_container", classmethod(lambda cls, target: container))
+    monkeypatch.setattr(
+        DockerClient, "get_container", classmethod(lambda cls, target: container)
+    )
 
     with pytest.raises(LookupError, match="Infra Hub container not found"):
         await DockerClient.perform_action("unrelated-production-container", "stop")
@@ -58,7 +64,9 @@ async def test_unrelated_container_is_rejected(monkeypatch: pytest.MonkeyPatch) 
 @pytest.mark.asyncio
 async def test_invalid_transition_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     container = FakeContainer("infra-qdrant", running=False)
-    monkeypatch.setattr(DockerClient, "get_container", classmethod(lambda cls, target: container))
+    monkeypatch.setattr(
+        DockerClient, "get_container", classmethod(lambda cls, target: container)
+    )
 
     with pytest.raises(ValueError, match="incompatible state"):
         await DockerClient.perform_action("infra-qdrant", "stop")

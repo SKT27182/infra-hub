@@ -1,3 +1,2 @@
-export { Sidebar } from './Sidebar'
-export { AppLayout } from './AppLayout'
+export { AppShell } from './AppShell'
 export { ProtectedRoute } from './ProtectedRoute'

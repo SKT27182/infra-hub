@@ -1,0 +1,35 @@
+{
+  "database": {
+    "valid": [
+      "a",
+      "_",
+      "ih_ui_test",
+      "My-DB_1",
+      "a23456789012345678901234567890123456789012345678901234567890123"
+    ],
+    "invalid": [
+      "",
+      "1abc",
+      "-abc",
+      "has space",
+      "dot.name",
+      "quo\"te",
+      "a234567890123456789012345678901234567890123456789012345678901234"
+    ]
+  },
+  "bucket": {
+    "valid": ["abc", "ih-ui-bucket", "my.bucket.1", "a1b"],
+    "invalid": [
+      "ab",
+      "UPPER",
+      "-abc",
+      "abc-",
+      "a..b",
+      "a.-b",
+      "a-.b",
+      "192.168.0.1",
+      "has_underscore",
+      "has space"
+    ]
+  }
+}

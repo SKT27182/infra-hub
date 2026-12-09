@@ -1,0 +1,244 @@
+# Production stack: the data services plus the Infra Hub API and web UI.
+#
+# Dev and prod are two ways to run Infra Hub on ONE host and deliberately share
+# the Compose project name (infra-hub), the network and DATA_DIR: data
+# written by one is visible to the other. Run only one of them at a time
+# (`make down` before `make prod-up`).
+#
+# Use:  docker compose -f infra/compose.prod.yaml --env-file ${ENV_FILE:-.env} up -d --wait
+# Keep separate untracked production values in .env.production (ignored by git)
+# and run with ENV_FILE=.env.production.
+#
+# Network layout
+#   proxy-net  (internal)  docker-socket-proxy <-> api   (nothing else)
+#   web-net    (internal)  api <-> web                    (nothing else)
+#   edge                   web only: the single published entry point
+#   infra-network          data services <-> api (and bootstrap)
+# Databases stay on loopback (${SERVICE_BIND_HOST}); only `web` is the entry
+# point. Private access uses loopback + Tailscale Serve/SSH; see README.
+name: infra-hub
+
+include:
+  - compose.services.yaml
+
+x-backend: &backend
+  image: infra-hub-backend:local
+  build:
+    context: ../backend
+    dockerfile: ../infra/backend.Dockerfile
+  restart: "no"
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+# Settings the API and the one-shot bootstrap both need. By product design the
+# API manages the shared data services, so it holds their admin credentials -
+# the deliberate exception to least privilege. It never receives
+# INFRA_HUB_DB_MIGRATOR_PASSWORD or INITIAL_ADMIN_PASSWORD.
+x-runtime-env: &runtime-env
+  ENVIRONMENT: production
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  SERVICE_NETWORK: compose
+  SERVICE_PUBLIC_HOST: ${SERVICE_PUBLIC_HOST:-127.0.0.1}
+  SERVICE_BIND_HOST: ${SERVICE_BIND_HOST:-127.0.0.1}
+  SERVICE_REQUEST_TIMEOUT_SECONDS: ${SERVICE_REQUEST_TIMEOUT_SECONDS:-10}
+  API_HOST: 0.0.0.0
+  API_PORT: "8888"
+  CORS_ORIGINS: ""
+  DOCKER_HOST: tcp://docker-socket-proxy:2375
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+  JWT_ISSUER: ${JWT_ISSUER:-infra-hub}
+  JWT_AUDIENCE: ${JWT_AUDIENCE:-infra-hub-ui}
+  ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-480}
+  INFRA_HUB_DB_NAME: ${INFRA_HUB_DB_NAME:-infra_hub}
+  INFRA_HUB_DB_APP_USER: ${INFRA_HUB_DB_APP_USER:-infra_hub_app}
+  INFRA_HUB_DB_APP_PASSWORD: ${INFRA_HUB_DB_APP_PASSWORD:?INFRA_HUB_DB_APP_PASSWORD is required}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+  DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+  POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+  POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+  POSTGRES_PORT: ${POSTGRES_PORT:-54321}
+  PGADMIN_EMAIL: ${PGADMIN_EMAIL:-admin@example.com}
+  PGADMIN_PASSWORD: ${PGADMIN_PASSWORD:?PGADMIN_PASSWORD is required}
+  PGADMIN_PORT: ${PGADMIN_PORT:-5050}
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+  REDIS_PORT: ${REDIS_PORT:-63791}
+  REDISINSIGHT_PORT: ${REDISINSIGHT_PORT:-5540}
+  MONGO_USER: ${MONGO_USER:?MONGO_USER is required}
+  MONGO_PASSWORD: ${MONGO_PASSWORD:?MONGO_PASSWORD is required}
+  MONGO_PORT: ${MONGO_PORT:-27018}
+  MONGO_EXPRESS_PORT: ${MONGO_EXPRESS_PORT:-8081}
+  QDRANT_API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY is required}
+  QDRANT_HTTP_PORT: ${QDRANT_HTTP_PORT:-6333}
+  QDRANT_GRPC_PORT: ${QDRANT_GRPC_PORT:-6334}
+  RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}
+  RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
+  RUSTFS_API_PORT: ${RUSTFS_API_PORT:-9000}
+  RUSTFS_CONSOLE_PORT: ${RUSTFS_CONSOLE_PORT:-9001}
+  NEO4J_USER: ${NEO4J_USER:?NEO4J_USER is required}
+  NEO4J_PASSWORD: ${NEO4J_PASSWORD:?NEO4J_PASSWORD is required}
+  NEO4J_HTTP_PORT: ${NEO4J_HTTP_PORT:-7474}
+  NEO4J_BOLT_PORT: ${NEO4J_BOLT_PORT:-7687}
+  OPENSEARCH_PORT: ${OPENSEARCH_PORT:-9200}
+  OPENSEARCH_DASHBOARDS_PORT: ${OPENSEARCH_DASHBOARDS_PORT:-5601}
+
+services:
+  # Read-mostly Docker API gateway: the API never touches the socket directly.
+  # The socket is mounted read-only; the allow-list in the HAProxy config is
+  # what actually limits requests (create/exec/delete are denied).
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    restart: unless-stopped
+    environment:
+      POST: "0"
+      CONTAINERS: "1"
+      ALLOW_START: "1"
+      ALLOW_STOP: "1"
+      ALLOW_RESTARTS: "1"
+      AUTH: "0"
+      BUILD: "0"
+      COMMIT: "0"
+      CONFIGS: "0"
+      DISTRIBUTION: "0"
+      EVENTS: "0"
+      EXEC: "0"
+      GRPC: "0"
+      IMAGES: "0"
+      INFO: "0"
+      NETWORKS: "0"
+      NODES: "0"
+      PLUGINS: "0"
+      SECRETS: "0"
+      SERVICES: "0"
+      SESSION: "0"
+      SWARM: "0"
+      SYSTEM: "0"
+      TASKS: "0"
+      VOLUMES: "0"
+    configs:
+      - source: docker-socket-proxy-haproxy
+        target: /usr/local/etc/haproxy/haproxy.cfg.template
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2375/_ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - proxy-net
+
+  # One-shot: provision roles, migrate, seed the initial admin, then exit.
+  bootstrap:
+    <<: *backend
+    command: ["python", "-m", "app.cli", "bootstrap"]
+    environment:
+      <<: *runtime-env
+      INFRA_HUB_DB_MIGRATOR_USER: ${INFRA_HUB_DB_MIGRATOR_USER:-infra_hub_migrator}
+      INFRA_HUB_DB_MIGRATOR_PASSWORD: ${INFRA_HUB_DB_MIGRATOR_PASSWORD:?INFRA_HUB_DB_MIGRATOR_PASSWORD is required}
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-admin@example.com}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:?INITIAL_ADMIN_PASSWORD is required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - infra-network
+
+  api:
+    <<: *backend
+    restart: unless-stopped
+    # Single worker on purpose: the login throttle is per process. uvicorn only
+    # trusts X-Forwarded-For from `web`, whose fixed address on web-net is
+    # WEB_NET_WEB_IP. The api is also on infra-network (data services and
+    # unauthenticated admin UIs); trusting "*" would let any of them forge the
+    # client IP and evade the per-IP login throttle.
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8888"
+      - --no-access-log
+      - --proxy-headers
+      - --forwarded-allow-ips=${WEB_NET_WEB_IP:-172.31.250.2}
+    environment:
+      <<: *runtime-env
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-admin@example.com}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8888/api/v2/health/ready', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      docker-socket-proxy:
+        condition: service_started
+    networks:
+      - infra-network
+      - proxy-net
+      - web-net
+
+  # The loopback entry point: Caddy serves the SPA and proxies /api/ to the API.
+  web:
+    image: infra-hub-web:local
+    build:
+      context: ../frontend
+      dockerfile: ../infra/frontend.Dockerfile
+      additional_contexts:
+        infra: .
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:uid=10001,gid=10001,mode=0700
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${PROD_WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      edge: {}
+      web-net:
+        ipv4_address: ${WEB_NET_WEB_IP:-172.31.250.2}
+
+configs:
+  docker-socket-proxy-haproxy:
+    file: ./docker-socket-proxy.haproxy.cfg
+
+networks:
+  proxy-net:
+    internal: true
+  # Fixed subnet so `web` has a known address (the only trusted proxy for the
+  # api). Override WEB_NET_SUBNET, WEB_NET_DYNAMIC_RANGE and WEB_NET_WEB_IP together if it clashes.
+  web-net:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${WEB_NET_SUBNET:-172.31.250.0/29}
+          # Dynamic addresses (the api) come from this range, leaving the
+          # static web address free.
+          ip_range: ${WEB_NET_DYNAMIC_RANGE:-172.31.250.4/30}
+  edge: {}

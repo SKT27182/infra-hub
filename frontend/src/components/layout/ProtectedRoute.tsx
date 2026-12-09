@@ -1,22 +1,22 @@
-import React from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '@/context/AuthContext';
+import type { ReactNode } from 'react'
+import { Navigate, useLocation } from 'react-router-dom'
+import { useAuth } from '@/context/AuthContext'
+import { loginRedirectTarget } from '@/lib/auth-http'
+import { Skeleton } from '@/components/ui/skeleton'
 
-export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, isLoading } = useAuth();
-  const location = useLocation();
+export function ProtectedRoute({ children }: { children: ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuth()
+  const location = useLocation()
 
   if (isLoading) {
     return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="text-muted-foreground">Loading...</div>
+      <div className="p-8" role="status" aria-label="Loading">
+        <Skeleton className="h-8 w-48" />
       </div>
-    );
+    )
   }
-
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    return <Navigate to={loginRedirectTarget(location.pathname + location.search)} replace />
   }
-
-  return <>{children}</>;
-};
+  return <>{children}</>
+}

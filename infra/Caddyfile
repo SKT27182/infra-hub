@@ -1,0 +1,78 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# Reapply these in the error route too, including failures before a handler runs.
+(response_headers) {
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	}
+	header /api/* >Cache-Control no-store
+	header /assets/* >Cache-Control "public, max-age=31536000, immutable"
+	header @spa >Cache-Control no-cache
+}
+
+# Plain HTTP only: private access uses loopback + Tailscale Serve/SSH (see README).
+:8080 {
+	root * /srv
+	@spa not path /api/* /assets/* /healthz
+	import response_headers
+	encode gzip {
+		minimum_length 1024
+	}
+	request_body {
+		max_size 1MiB
+	}
+	log {
+		output stdout
+		format json
+	}
+	log_skip /healthz
+
+	map {http.request.header.X-Request-ID} {request_id} {
+		"" {http.request.uuid}
+		default {http.request.header.X-Request-ID}
+	}
+
+	@health {
+		method GET
+		path /healthz
+	}
+	handle @health {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "ok
+" 200
+	}
+	handle /api/* {
+		reverse_proxy api:8888 {
+			# Leave trusted_proxies unset: Caddy overwrites incoming forwarding
+			# headers with the TCP peer/scheme/host for the login throttle.
+			header_up X-Request-ID {request_id}
+			flush_interval -1
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 90s
+				read_timeout 90s
+				write_timeout 60s
+			}
+		}
+	}
+	# Missing hashed assets must be 404, never the SPA entry point.
+	handle /assets/* {
+		file_server
+	}
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+	handle_errors {
+		import response_headers
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
+}

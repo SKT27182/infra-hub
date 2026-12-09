@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest'
+import { isWriteStatement } from './sql'
+
+describe('isWriteStatement', () => {
+  it.each([
+    'INSERT INTO t VALUES (1)',
+    '  \n  update t set a = 1',
+    'DELETE FROM t',
+    'DROP TABLE t',
+    'create index i on t (a)',
+    'ALTER TABLE t ADD COLUMN c int',
+    'TRUNCATE t',
+    'GRANT ALL ON t TO u',
+    'COPY t FROM STDIN',
+    'WITH moved AS (DELETE FROM a RETURNING *) INSERT INTO b SELECT * FROM moved',
+    'with x as (select 1) update t set a = 1',
+    'SELECT * INTO copy_of_t FROM t',
+    'EXPLAIN ANALYZE DELETE FROM t',
+    '-- harmless comment\nDROP DATABASE x',
+    '/* block */ INSERT INTO t VALUES (1)',
+    'VACUUM FULL',
+    'DO $$ BEGIN PERFORM 1; END $$',
+    'SELECT pg_terminate_backend(123)',
+    'select pg_cancel_backend(pid) from pg_stat_activity',
+    "SELECT setval('s', 10)",
+    "SELECT nextval('s')",
+    "SELECT pg_catalog.nextval('s')",
+    'SELECT "nextval"(\'s\')',
+    'SELECT lo_unlink(1234)',
+    "SELECT lo_import('/etc/passwd')",
+    'SELECT pg_reload_conf()',
+    "SELECT dblink_exec('dbname=x', 'DROP TABLE t')",
+    'SELECT pg_advisory_lock(1)',
+    "SELECT set_config('a', 'b', false)",
+    'ANALYZE t',
+    'DISCARD ALL',
+    'CHECKPOINT',
+    'PREPARE p AS SELECT 1',
+    'EXECUTE p',
+    'SET search_path = x',
+    'RESET ALL',
+    'LISTEN ch',
+    "NOTIFY ch, 'x'",
+    'LOCK TABLE t',
+    'CALL do_it()',
+    'BEGIN',
+    'EXPLAIN (ANALYZE) SELECT 1',
+    'SELECT 1; DROP TABLE t',
+    'SELECT * FROM t FOR UPDATE',
+    'UNKNOWNSTATEMENT x',
+  ])('flags %j', (sql) => {
+    expect(isWriteStatement(sql)).toBe(true)
+  })
+
+  it.each([
+    'SELECT 1',
+    '  select * from t where a = 1',
+    'SELECT update_time, delete_flag FROM t',
+    "SELECT 'DROP TABLE t'",
+    'SELECT "insert" FROM t',
+    '-- DROP TABLE t\nSELECT 1',
+    '/* DELETE FROM t */ SELECT 1',
+    'WITH x AS (SELECT 1) SELECT * FROM x',
+    'EXPLAIN SELECT * FROM t',
+    'SHOW max_connections',
+    'TABLE t',
+    'VALUES (1), (2)',
+    'SELECT 1;',
+    'WITH x AS (SELECT 1) SELECT * FROM x;',
+    'SELECT pg_size_pretty(pg_database_size(current_database()))',
+    '',
+    '   ',
+  ])('does not flag %j', (sql) => {
+    expect(isWriteStatement(sql)).toBe(false)
+  })
+})

@@ -6,8 +6,8 @@
 *.env.tmp
 !.env.example
 
-# Docker volumes (if local)
-data/
+# Host data (may contain directories owned by container users)
+/data/
 
 # IDE
 .idea/
@@ -49,3 +49,14 @@ node_modules/
 *.tsbuildinfo
 .next/
 out/
+
+# Local run artifacts
+.run/
+*.pid
+frontend/dist/
+
+# Coverage
+coverage/
+.coverage
+htmlcov/
+.env.lock
