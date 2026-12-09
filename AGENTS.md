@@ -183,7 +183,7 @@ Follow [Adding a service](docs/ADDING_A_SERVICE.md) for the configuration, backe
 ### Configuration
 
 - Never read, print or edit `.env` files. Use `.env.example` for names and defaults.
-- A new variable goes into `.env.example`, `Settings` (`app/config.py`), and the compose files that need it. Secrets must also be added to `GENERATED_KEYS` in `scripts/configure_env.py`.
+- A new variable goes into `.env.example` and the compose files that need it. Add backend variables to `Settings` (`app/config.py`); operator-only variables such as `DATA_DIR` stay in the host tooling. Secrets must also be added to `GENERATED_KEYS` in `scripts/configure_env.py`.
 - `.env` syntax is a restricted dotenv subset; `$` is forbidden in values.
 - `SERVICE_BIND_HOST` must stay loopback (OpenSearch and Mongo Express run without auth).
 
@@ -207,7 +207,7 @@ Follow [Adding a service](docs/ADDING_A_SERVICE.md) for the configuration, backe
 ### Docker access
 
 - The production API reaches Docker only through `docker-socket-proxy`. A new Docker API call must be allowed in the proxy environment in `infra/compose.prod.yaml` and in the allow-list in `infra/docker-socket-proxy.haproxy.cfg`, with a test in `test_compose_policy.py`.
-- Dev and prod share the Compose project and volumes; never run both. Use named volumes, no bind mounts.
+- Dev and prod share the Compose project and host `DATA_DIR`; never run both. Persist data with long-syntax binds under `DATA_DIR` (empty defaults to repo-root `data/`). Add each folder and its image-verified UID/GID/mode to `data-init`; every stateful service must wait for its successful completion.
 
 ### Frontend
 

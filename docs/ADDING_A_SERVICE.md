@@ -20,11 +20,12 @@ Read names and defaults from [.env.example](../.env.example); never inspect or e
 
 ## Infrastructure
 
-- [ ] Add a service block, tag-and-digest-pinned image, health check, required secrets, loopback port bindings and a named volume to [infra/compose.services.yaml](../infra/compose.services.yaml).
+- [ ] Add a service block, tag-and-digest-pinned image, health check, required secrets, loopback port bindings and long-syntax `type: bind` data mounts at `${DATA_DIR:-../data}/<service>` (with `bind.create_host_path: false`) to [infra/compose.services.yaml](../infra/compose.services.yaml).
 - [ ] Add any separate admin UI under the `admin` profile in [infra/compose.services.yaml](../infra/compose.services.yaml); built-in consoles such as Qdrant's need no separate container.
 - [ ] Pass required API settings through `x-runtime-env` in [infra/compose.prod.yaml](../infra/compose.prod.yaml); [infra/compose.dev.yaml](../infra/compose.dev.yaml) already includes the shared services file.
 - [ ] Add primary and admin container names to `allowed_container_names` and `service_name_for_container` in [backend/app/infra_docker.py](../backend/app/infra_docker.py).
-- [ ] Update the service/admin sets, port and volume counts, declared volumes and required-secret checks in [backend/tests/test_compose_policy.py](../backend/tests/test_compose_policy.py).
+- [ ] Inspect the pinned image user, `id`, declared volumes and entrypoint ownership behavior. Add every persistent path (including image-declared config/log volumes) to the `data-init` folder/UID/GID/mode table (0700 or 0750), its fixed reset allow-list, and the README table. Make the service depend on `data-init` with `condition: service_completed_successfully`.
+- [ ] Update the service/admin sets, port and bind-mount counts, expected folder paths and required-secret checks in [backend/tests/test_compose_policy.py](../backend/tests/test_compose_policy.py).
 - [ ] If a new Docker API operation is required, allow only that operation in both [infra/compose.prod.yaml](../infra/compose.prod.yaml) and [infra/docker-socket-proxy.haproxy.cfg](../infra/docker-socket-proxy.haproxy.cfg), and test it in [test_compose_policy.py](../backend/tests/test_compose_policy.py); normal service registration needs no new proxy operation.
 
 ## Backend
@@ -95,7 +96,7 @@ make api-types
 
 ## Finish
 
-Run from the repository root with dev selected; dev and production share volumes and must not run together. The live tests require the dev stack.
+Run from the repository root with dev selected; dev and production share DATA_DIR and must not run together. The live tests require the dev stack.
 
 ```bash
 make check

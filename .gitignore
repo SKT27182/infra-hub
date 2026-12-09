@@ -6,8 +6,8 @@
 *.env.tmp
 !.env.example
 
-# Docker volumes (if local)
-data/
+# Host data (may contain directories owned by container users)
+/data/
 
 # IDE
 .idea/

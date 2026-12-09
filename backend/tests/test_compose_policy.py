@@ -63,7 +63,7 @@ def env_names(service: dict[str, Any]) -> set[str]:
 
 def test_services_file_defines_exactly_the_data_services_and_admin_uis() -> None:
     names = set(services(SERVICES_FILE))
-    assert names == CORE | ADMIN
+    assert names == CORE | ADMIN | {"data-init"}
     for name in ADMIN:
         assert services(SERVICES_FILE)[name]["profiles"] == ["admin"]
     for name in CORE:
@@ -90,6 +90,8 @@ def test_restart_policy_healthchecks_and_secrets() -> None:
     text = SERVICES_FILE.read_text(encoding="utf-8")
     assert "restart: always" not in text
     for name, service in services(SERVICES_FILE).items():
+        if name == "data-init":
+            continue
         assert service["restart"] == "unless-stopped", name
         assert "test" in service["healthcheck"], name
         assert "entrypoint" not in service and "user" not in service, name
@@ -101,29 +103,77 @@ def test_restart_policy_healthchecks_and_secrets() -> None:
 def test_postgres_healthcheck_uses_tcp_and_pg18_volume_layout() -> None:
     postgres = services(SERVICES_FILE)["postgres"]
     assert "-h 127.0.0.1" in " ".join(postgres["healthcheck"]["test"])
-    assert "postgres-data:/var/lib/postgresql" in postgres["volumes"]
+    assert postgres["volumes"][0]["target"] == "/var/lib/postgresql"
 
 
-def test_persistence_uses_only_declared_named_volumes() -> None:
-    declared = set(load(SERVICES_FILE)["volumes"])
-    assert declared == {
-        "postgres-data",
-        "redis-data",
-        "mongodb-data",
-        "qdrant-data",
-        "rustfs-data",
-        "neo4j-data",
-        "opensearch-data",
-        "pgadmin-data",
-        "redisinsight-data",
+DATA_MOUNTS = {
+    "postgres": {"postgres": "/var/lib/postgresql"},
+    "redis": {"redis": "/data"},
+    "mongodb": {"mongodb": "/data/db", "mongodb-configdb": "/data/configdb"},
+    "qdrant": {"qdrant": "/qdrant/storage", "qdrant-snapshots": "/qdrant/snapshots"},
+    "rustfs": {"rustfs": "/data", "rustfs-logs": "/logs"},
+    "neo4j": {"neo4j": "/data", "neo4j-logs": "/logs"},
+    "opensearch": {"opensearch": "/usr/share/opensearch/data"},
+    "pgadmin": {"pgadmin": "/var/lib/pgadmin"},
+    "redisinsight": {"redisinsight": "/data"},
+}
+
+
+def test_persistence_uses_only_long_bind_mounts_under_data_dir() -> None:
+    for path in (SERVICES_FILE, DEV_FILE, PROD_FILE):
+        assert "volumes" not in load(path)
+    shared = services(SERVICES_FILE)
+    for name, folders in DATA_MOUNTS.items():
+        mounts = shared[name]["volumes"]
+        assert mounts == [
+            {
+                "type": "bind",
+                "source": "${DATA_DIR:-../data}/" + folder,
+                "target": target,
+                "bind": {"create_host_path": False},
+            }
+            for folder, target in folders.items()
+        ]
+        assert shared[name]["depends_on"]["data-init"] == {
+            "condition": "service_completed_successfully"
+        }
+    assert {name for name, service in shared.items() if service.get("volumes")} == set(
+        DATA_MOUNTS
+    ) | {"data-init"}
+
+
+def test_data_init_is_pinned_isolated_and_prepares_exactly_the_reset_folders() -> None:
+    init = services(SERVICES_FILE)["data-init"]
+    assert PINNED.match(init["image"])
+    assert init["user"] == "0:0"
+    assert init["restart"] == "no"
+    assert init["network_mode"] == "none"
+    assert init["cap_drop"] == ["ALL"]
+    assert set(init["cap_add"]) == {"CHOWN", "FOWNER", "DAC_OVERRIDE"}
+    assert init["read_only"] is True
+    assert init["security_opt"] == ["no-new-privileges:true"]
+    assert init["volumes"] == [
+        {
+            "type": "bind",
+            "source": "${DATA_DIR:-../data}",
+            "target": "/data",
+            "bind": {"create_host_path": False},
+        }
+    ]
+    script = init["entrypoint"][3]
+    table = script.split("done <<'DIRECTORIES'\n", 1)[1].split("DIRECTORIES", 1)[0]
+    rows = [row.split() for row in table.splitlines()]
+    assert {row[0] for row in rows} == {
+        folder for folders in DATA_MOUNTS.values() for folder in folders
     }
-    sources = []
-    for service in services(SERVICES_FILE).values():
-        for mount in service.get("volumes", []):
-            source = str(mount).split(":", 1)[0]
-            sources.append(source)
-            assert not source.startswith(("/", ".", "~", "$")), mount
-    assert set(sources) == declared and len(sources) == 9
+    assert all(row[3] in {"0700", "0750"} for row in rows)
+    assert 'rm -rf -- "$$path"' in script
+    assert '[ ! -L "$$path" ]' in script
+    makefile = MAKEFILE.read_text()
+    reset = makefile.split("reset: ##", 1)[1].split("# --- accounts", 1)[0]
+    assert "--volumes" not in reset
+    assert "run --rm --no-deps data-init reset" in reset
+    assert reset.index("CONFIRM") < reset.index("$(DEVCTL) stop")
 
 
 def test_object_storage_is_rustfs_with_console_and_loopback_ports() -> None:
@@ -132,7 +182,7 @@ def test_object_storage_is_rustfs_with_console_and_loopback_ports() -> None:
     rustfs = services(SERVICES_FILE)["rustfs"]
     assert rustfs["container_name"] == "infra-rustfs"
     assert rustfs["environment"]["RUSTFS_CONSOLE_ENABLE"] == "true"
-    assert "rustfs-data:/data" in rustfs["volumes"]
+    assert rustfs["volumes"][0]["target"] == "/data"
     assert "/health" in " ".join(rustfs["healthcheck"]["test"])
     assert published(rustfs) == [
         "${SERVICE_BIND_HOST:-127.0.0.1}:${RUSTFS_API_PORT:-9000}:9000",
@@ -403,5 +453,20 @@ def test_web_is_non_root_read_only_and_drops_capabilities() -> None:
 def test_dockerignore_files_exclude_secrets_and_caches() -> None:
     for context in ("backend", "frontend"):
         lines = (REPO_ROOT / context / ".dockerignore").read_text("utf-8").splitlines()
+        assert "data/" in lines
         assert ".env" in lines and ".env.*" in lines
         assert any(line.startswith("!.env.example") for line in lines)
+
+
+def test_build_contexts_do_not_include_repo_root_data() -> None:
+    """Root data must stay outside every Docker build context."""
+    for service in services(PROD_FILE).values():
+        build = service.get("build")
+        if build is None:
+            continue
+        contexts = [build["context"], *build.get("additional_contexts", {}).values()]
+        for context in contexts:
+            path = (INFRA / context).resolve()
+            assert path in {
+                REPO_ROOT / name for name in ("backend", "frontend", "infra")
+            }

@@ -5,8 +5,12 @@ SHELL := bash
 
 # Compose files and the env file (override: ENV_FILE=.env.production make prod-up).
 ENV_FILE ?= .env
-COMPOSE_DEV := docker compose -f infra/compose.dev.yaml --env-file $(ENV_FILE)
-COMPOSE_PROD := docker compose -f infra/compose.prod.yaml --env-file $(ENV_FILE)
+# Quote the raw Make value without evaluating shell metacharacters. The helper
+# also reads ENV_FILE when DATA_DIR is absent; shell/Make values take precedence.
+DATA_DIR_ARG = $(if $(filter undefined,$(origin DATA_DIR)),,--value '$(subst ','"'"',$(value DATA_DIR))')
+DATA_ENV = DATA_DIR=$$(python3 scripts/data_dir.py --env-file "$(ENV_FILE)" $(DATA_DIR_ARG)) || exit $$?; export DATA_DIR; mkdir -p "$$DATA_DIR" || exit $$?;
+COMPOSE_DEV = $(DATA_ENV) docker compose -f infra/compose.dev.yaml --env-file $(ENV_FILE)
+COMPOSE_PROD = $(DATA_ENV) docker compose -f infra/compose.prod.yaml --env-file $(ENV_FILE)
 DEVCTL := python3 scripts/devctl.py
 CLI := cd backend && uv run --locked python -m app.cli
 CORE_SERVICES := postgres redis mongodb qdrant rustfs neo4j opensearch
@@ -47,7 +51,7 @@ up: configure ## Start the 7 data services (waits for healthy) and create the ad
 	$(COMPOSE_DEV) up -d --wait --wait-timeout 300 $(CORE_SERVICES)
 	$(COMPOSE_DEV) --profile admin create $(ADMIN_SERVICES)
 
-down: ## Stop host backend/frontend and the data services (volumes are kept)
+down: ## Stop host backend/frontend and the data services (data is kept)
 	$(DEVCTL) stop
 	$(COMPOSE_DEV) --profile admin down --remove-orphans
 
@@ -106,7 +110,7 @@ prod-up: ## Start the production stack (waits for healthy); stop dev first (make
 	$(COMPOSE_PROD) up -d --wait --wait-timeout 300
 	$(COMPOSE_PROD) --profile admin create $(ADMIN_SERVICES)
 
-prod-down: ## Stop the production stack (volumes are kept)
+prod-down: ## Stop the production stack (data is kept)
 	$(COMPOSE_PROD) --profile admin down --remove-orphans
 
 prod-logs: ## Follow production container logs
@@ -165,13 +169,12 @@ pre-commit: ## Run every pre-commit hook on all files
 
 # --- destructive ---------------------------------------------------------
 
-reset: ## DATA LOSS: stop everything and delete the infra-hub containers AND volumes
+reset: ## DATA LOSS: delete only known service folders in DATA_DIR (CONFIRM=infra-hub)
+	@test "$${CONFIRM:-}" = "infra-hub" || { echo "Refusing reset: set CONFIRM=infra-hub to delete service data."; exit 2; }
+	$(DATA_ENV) :
 	$(DEVCTL) stop
-	@if [ "$${CONFIRM:-}" != "infra-hub" ]; then \
-		read -r -p "This DELETES all infra-hub data volumes. Type 'infra-hub' to continue: " answer; \
-		[ "$$answer" = "infra-hub" ] || { echo "Aborted."; exit 1; }; \
-	fi
-	$(COMPOSE_DEV) --profile admin down --volumes --remove-orphans
+	$(COMPOSE_DEV) --profile admin down --remove-orphans
+	$(COMPOSE_DEV) run --rm --no-deps data-init reset
 
 # --- accounts ------------------------------------------------------------
 

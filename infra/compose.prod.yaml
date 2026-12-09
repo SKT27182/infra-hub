@@ -1,7 +1,7 @@
 # Production stack: the data services plus the Infra Hub API and web UI.
 #
 # Dev and prod are two ways to run Infra Hub on ONE host and deliberately share
-# the Compose project name (infra-hub), the network and the named volumes: data
+# the Compose project name (infra-hub), the network and DATA_DIR: data
 # written by one is visible to the other. Run only one of them at a time
 # (`make down` before `make prod-up`).
 #

@@ -41,6 +41,23 @@ make dev         # backend + frontend in the foreground (Ctrl-C stops both)
 
 All configuration lives in one root `.env`, created by `make configure` (also run by `make setup` and `make up`) from `.env.example`.
 
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DATA_DIR` | Empty (`./data`) | Host directory for persistent data. Relative paths resolve against the repository root when using Make. Shell/Make values override the selected `ENV_FILE`. |
+
+For example, `DATA_DIR=/srv/infra-hub make up` uses `/srv/infra-hub`. Use the same value for dev, prod, backup and reset. Make validates and exports an absolute path before every Compose command, then creates the parent as the invoking user. It refuses `/`, your home, the repo root, source directories (`backend`, `frontend`, `infra`, `scripts`), and paths containing whitespace, `:` or `$`, including symlink aliases. The default `/data/` directory is gitignored and outside all build/check contexts. Custom locations should also be outside source directories and version control.
+
+`data-init` runs once as root without networking and prepares the service folders before the data services start. Service bind mounts refuse automatic source creation, preventing Docker from silently making root-owned directories. For direct Compose use, create the parent first and export an absolute validated `DATA_DIR`:
+
+```bash
+export DATA_DIR="$(python3 scripts/data_dir.py)"
+mkdir -p "$DATA_DIR"
+docker compose -f infra/compose.dev.yaml --env-file .env up -d --wait
+```
+
+With no interpolation value, Compose's `${DATA_DIR:-../data}` fallback resolves to the repo's `data/`, relative to `infra/`. With a custom relative value, use Make or the helper above. Direct Compose does not run the host validator.
+
+
 - It fills missing values with the template default and generates a random value for every empty secret. It never rotates an existing value and writes the file atomically with mode 0600.
 - Custom keys you add are kept. Syntax is a small dotenv subset: `KEY=value`, single quotes for values with spaces, and no `$` anywhere.
 - Real process environment variables override `.env`.
@@ -58,8 +75,8 @@ Rotation and backups:
 
 - Changing `JWT_SECRET` signs everyone out.
 - The initial admin is created once. Changing `INITIAL_ADMIN_PASSWORD` later does nothing; use `make user-password`.
-- Data services read their passwords only when their volume is first initialised. Changing a database password in `.env` afterwards does not change it inside the service: change it in the service as well (for example `ALTER ROLE`), or reset the data with `make reset CONFIRM=infra-hub`.
-- Back up `.env` with your other secrets. Losing it means losing the credentials for existing volumes.
+- Data services read their passwords only when their data directory is first initialised. Changing a database password in `.env` afterwards does not change it inside the service: change it in the service as well (for example `ALTER ROLE`), or reset the data with `make reset CONFIRM=infra-hub`.
+- Back up `.env` with your other secrets. Losing it means losing the credentials for existing data.
 
 ## Connecting other projects
 
@@ -95,7 +112,7 @@ cd backend && uv run alembic check # models and migrations agree
 
 Always review a generated migration before committing it. The API never migrates on startup; run `make migrate` (or `make bootstrap`) after pulling new migrations.
 
-`make reset CONFIRM=infra-hub` deletes the Infra Hub containers and all their data volumes. Without `CONFIRM` it asks you to type `infra-hub`.
+`make reset CONFIRM=infra-hub` stops Infra Hub and deletes only its known service folders inside the validated `DATA_DIR`. It preserves `DATA_DIR` itself, unrelated folders and old Docker volumes. Without the exact `CONFIRM` value it refuses before stopping anything.
 
 ## Development
 
@@ -107,7 +124,7 @@ make restart
 make status
 make health     # backend readiness (database + Docker) and container status
 make logs       # also: logs-backend, logs-frontend, infra-logs
-make down       # stop host services and data services (volumes are kept)
+make down       # stop host services and data services (data is kept)
 ```
 
 Interactive API docs are at `http://127.0.0.1:8888/api/v2/docs` and only exist when `ENVIRONMENT=development`. Health endpoints: `/api/v2/health/live` and `/api/v2/health/ready`.
@@ -132,7 +149,7 @@ The production stack adds the API, a one-shot bootstrap job, a Docker socket pro
 ```bash
 make prod-config    # validate the compose file
 make prod-build     # build the api and web images
-make down           # stop dev first: dev and prod share one project name and volumes
+make down           # stop dev first: dev and prod share one project name and DATA_DIR
 make prod-up        # start and wait until healthy; web listens on PROD_WEB_PORT (8080)
 make prod-logs
 make prod-down
@@ -183,7 +200,38 @@ These forwards cover the dashboard and its API. Separate service admin UIs and d
 
 ## Backups and restore
 
-Data lives in named Docker volumes (project `infra-hub`, for example `infra-hub_postgres-data`). Find them with `docker volume ls --filter name=infra-hub_`.
+All persistent data lives under `DATA_DIR`; dev and production share it and must never run together. Stop the active stack before a physical backup or restore. The archive includes all service folders, MongoDB config data, Qdrant snapshots and Neo4j/RustFS logs.
+
+```bash
+export DATA_DIR="$(python3 scripts/data_dir.py)" # use --env-file for a nondefault file
+make down                                    # or make prod-down
+# Linux: sudo preserves numeric owners and permits reading private DB folders.
+sudo tar --numeric-owner -czpf /safe/infra-hub-data.tgz -C "$DATA_DIR" .
+# Restore into an empty DATA_DIR with the same pinned image versions:
+mkdir -p "$DATA_DIR"
+sudo tar --numeric-owner -xzpf /safe/infra-hub-data.tgz -C "$DATA_DIR"
+make up bootstrap                            # or make prod-up
+```
+
+On macOS, archive with an ownership-preserving tool and verify the restored numeric owners. Docker Desktop/OrbStack file-sharing ownership behavior can differ from native Linux. Keep credentials in your separate secret backup.
+
+The pinned images were inspected using `docker image inspect` (`Config.User` and declared volumes), `id` inside the image, and their entrypoint scripts. `data-init` applies these owners and modes only to the listed folder roots; it never recursively rewrites existing database files:
+
+| Folder | UID | GID | Mode | Image / entrypoint behavior |
+| --- | ---: | ---: | --- | --- |
+| `postgres` | 999 | 999 | 0700 | Starts root, fixes PGDATA and drops to postgres; PG18 uses `18/docker` below the mount |
+| `redis` | 999 | 999 | 0700 | Starts root, limited ownership repair, drops to redis |
+| `mongodb`, `mongodb-configdb` | 999 | 999 | 0700 | Starts root, fixes both image-declared volumes, drops to mongodb |
+| `qdrant`, `qdrant-snapshots` | 0 | 0 | 0700 | Runs root; entrypoint does not repair ownership |
+| `rustfs`, `rustfs-logs` | 10001 | 10001 | 0750 | Fixed rustfs user; only best-effort chown on newly created dirs |
+| `neo4j`, `neo4j-logs` | 7474 | 7474 | 0750 | Starts root, repairs mounted dirs and drops to neo4j |
+| `opensearch` | 1000 | 1000 | 0750 | Fixed opensearch user; no data ownership repair |
+| `pgadmin` | 5050 | 0 | 0750 | Fixed pgadmin user by default; root-only ownership repair cannot run |
+| `redisinsight` | 1000 | 1000 | 0750 | Fixed node user; entrypoint only execs the command |
+
+Recheck this table and Compose's initializer whenever an image changes. Native Linux enforces these numeric identities; macOS may display mapped host owners. Admin UI directories are prepared even while those containers are merely created and stopped.
+
+Logical dumps remain useful for portable database backups and upgrades:
 
 PostgreSQL (all databases, including `infra_hub`):
 
@@ -195,15 +243,7 @@ docker exec infra-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc infra_hub' > i
 docker exec -i infra-postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d infra_hub --clean --if-exists' < infra_hub.dump
 ```
 
-Any other volume (stop its service first for a consistent copy):
-
-```bash
-docker compose -f infra/compose.dev.yaml --env-file .env stop redis
-docker run --rm -v infra-hub_redis-data:/data -v "$PWD":/backup alpine tar czf /backup/redis-data.tgz -C /data .
-docker run --rm -v infra-hub_redis-data:/data -v "$PWD":/backup alpine tar xzf /backup/redis-data.tgz -C /data   # restore
-```
-
-PostgreSQL major upgrades are not in-place: dump with the old version, start the new one on an empty volume, restore.
+PostgreSQL major upgrades are not in-place: dump with the old version, start the new one with an empty `postgres` directory, then restore. See [Upgrading](docs/UPGRADING.md) for migration from named volumes; old named volumes are retained until you explicitly remove them.
 
 ## Troubleshooting
 

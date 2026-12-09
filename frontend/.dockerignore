@@ -9,3 +9,6 @@ logs
 *.log
 .git
 .pnpm-store
+
+# Never send local database data to the builder.
+data/

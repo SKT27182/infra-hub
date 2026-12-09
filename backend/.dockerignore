@@ -17,3 +17,6 @@ tests
 Dockerfile
 *.md
 !README.md
+
+# Never send local database data to the builder.
+data/
