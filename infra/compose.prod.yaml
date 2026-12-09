@@ -15,7 +15,7 @@
 #   edge                   web only: the single published entry point
 #   infra-network          data services <-> api (and bootstrap)
 # Databases stay on loopback (${SERVICE_BIND_HOST}); only `web` is the entry
-# point. For remote access put a TLS reverse proxy in front of it.
+# point. Private access uses loopback + Tailscale Serve/SSH; see README.
 name: infra-hub
 
 include:
@@ -192,7 +192,7 @@ services:
       - proxy-net
       - web-net
 
-  # The ONE public entry point: serves the SPA and proxies /api/ to the API.
+  # The loopback entry point: Caddy serves the SPA and proxies /api/ to the API.
   web:
     image: infra-hub-web:local
     build:
@@ -201,6 +201,14 @@ services:
       additional_contexts:
         infra: .
     restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:uid=10001,gid=10001,mode=0700
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "${SERVICE_BIND_HOST:-127.0.0.1}:${PROD_WEB_PORT:-8080}:8080"
     healthcheck:

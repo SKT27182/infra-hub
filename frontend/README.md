@@ -1,6 +1,6 @@
 # Infra Hub frontend
 
-React 19, Vite, Tailwind v4 and shadcn/ui dashboard. Node 26 and pnpm 12.26.0 (setup is in the [root README](../README.md)). It reads the root `.env` (`WEB_HOST`, `WEB_PORT`, `API_HOST`, `API_PORT`) and calls the backend through the relative `/api/v2` path: Vite proxies it in development, nginx in production.
+React 19, Vite, Tailwind v4 and shadcn/ui dashboard. Node 26 and pnpm 12.26.0 (setup is in the [root README](../README.md)). It reads the root `.env` (`WEB_HOST`, `WEB_PORT`, `API_HOST`, `API_PORT`) and calls the backend through the relative `/api/v2` path: Vite proxies it in development, Caddy in production.
 
 ## Layout
 

@@ -127,7 +127,7 @@ make api-types         # regenerate frontend/src/lib/api-schema.d.ts after chang
 
 ## Production
 
-The production stack adds the API, a one-shot bootstrap job, a Docker socket proxy and an nginx `web` container to the same data services.
+The production stack adds the API, a one-shot bootstrap job, a Docker socket proxy and a Caddy `web` container to the same data services.
 
 ```bash
 make prod-config    # validate the compose file
@@ -141,7 +141,7 @@ make prod-down
 - Keep production values in an untracked file and select it: `ENV_FILE=.env.production make prod-up` (the same variable works for every `prod-*` target).
 - The API never touches the Docker socket. It talks to `docker-socket-proxy`, whose HAProxy allow-list (`infra/docker-socket-proxy.haproxy.cfg`) only permits listing, inspecting, reading logs/stats and start/stop/restart of containers. Create, exec and delete are denied.
 - Run one uvicorn worker (the image does); login throttling is per process.
-- The stack binds loopback only. Use the private VM access options below. nginx sets security headers and a Content-Security-Policy.
+- The stack binds loopback only. Use the private VM access options below. Caddy sets security headers and a Content-Security-Policy.
 - Never run dev and prod at the same time.
 
 ### Private access on the VM
@@ -175,9 +175,9 @@ ssh -L 8080:127.0.0.1:8080 <vm>
 
 Keep SSH running and open `http://localhost:8080`. The Ports panel in VS Code Remote-SSH can also forward the VM's port 8080. If `PROD_WEB_PORT` changes, use that port as the Serve target and SSH destination.
 
-No production host or origin setting needs changing for either URL. [nginx](infra/nginx.conf) accepts both hosts and proxies the relative API path; production fixes `CORS_ORIGINS` to empty, and `WEB_ALLOWED_HOSTS` only affects Vite development and preview servers. Login uses bearer tokens in `sessionStorage`, so it also works over the SSH HTTP URL without a Secure cookie or HTTPS redirect.
+No production host or origin setting needs changing for either URL. [Caddy](infra/Caddyfile) accepts both hosts and proxies the relative API path; production fixes `CORS_ORIGINS` to empty, and `WEB_ALLOWED_HOSTS` only affects Vite development and preview servers. Login uses bearer tokens in `sessionStorage`, so it also works over the SSH HTTP URL without a Secure cookie or HTTPS redirect.
 
-nginx replaces incoming `X-Forwarded-For` with its TCP peer address, and uvicorn trusts only nginx; clients through these local forwards share an IP throttle bucket (the exact peer IP depends on Docker networking), while the per-email limit still applies.
+Caddy replaces incoming `X-Forwarded-For` with its TCP peer address, and uvicorn trusts only Caddy; clients through these local forwards share an IP throttle bucket (the exact peer IP depends on Docker networking), while the per-email limit still applies.
 
 These forwards cover the dashboard and its API. Separate service admin UIs and data ports need their own private forwards; the displayed connection strings and admin links use `SERVICE_PUBLIC_HOST` and each service's published port.
 

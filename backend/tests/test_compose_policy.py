@@ -311,15 +311,93 @@ def test_prod_images_use_the_dockerfiles() -> None:
     assert "pnpm@12.26.0" in frontend and "--frozen-lockfile" in frontend
 
 
-def test_nginx_overwrites_forwarding_headers_and_sets_security_headers() -> None:
-    conf = (INFRA / "nginx.conf").read_text(encoding="utf-8")
-    assert "proxy_set_header X-Forwarded-For $remote_addr;" in conf
-    assert "$proxy_add_x_forwarded_for" not in conf
-    assert "client_max_body_size 1m" in conf and "server_tokens off" in conf
-    assert "location = /healthz" in conf and "try_files $uri /index.html" in conf
-    headers = (INFRA / "nginx-security-headers.conf").read_text(encoding="utf-8")
-    for expected in ("nosniff", "no-referrer", "DENY", "frame-ancestors 'none'"):
-        assert expected in headers
+def test_caddy_uses_untrusted_forwarding_defaults_and_security_headers() -> None:
+    """The private HTTP proxy must preserve the API path and reject spoofed IPs."""
+    conf = (INFRA / "Caddyfile").read_text(encoding="utf-8")
+    code = "\n".join(
+        line for line in conf.splitlines() if not line.lstrip().startswith("#")
+    )
+    for expected in ("admin off", "auto_https off", "persist_config off", ":8080 {"):
+        assert expected in code
+    assert "trusted_proxies" not in code
+    # With no trusted proxies, reverse_proxy replaces forwarding headers itself.
+    assert "header_up X-Forwarded" not in code
+    assert "reverse_proxy api:8888" in code
+    assert "handle /api/*" in code and "handle_path" not in code
+    assert "max_size 1MiB" in code and "-Server" in code
+    assert "header_up X-Request-ID {request_id}" in code
+    assert '"" {http.request.uuid}' in code
+    assert "default {http.request.header.X-Request-ID}" in code
+    for expected in (
+        "dial_timeout 10s",
+        "response_header_timeout 90s",
+        "read_timeout 90s",
+        "write_timeout 60s",
+        "flush_interval -1",
+        "minimum_length 1024",
+        "encode gzip",
+    ):
+        assert expected in code
+    csp = (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
+        "base-uri 'self'; form-action 'self'"
+    )
+    for expected in (
+        "X-Content-Type-Options nosniff",
+        "Referrer-Policy no-referrer",
+        "X-Frame-Options DENY",
+        f'Content-Security-Policy "{csp}"',
+    ):
+        assert expected in code
+    assert code.count("import response_headers") == 2  # normal and error routes
+    assert "handle_errors {" in code
+
+
+def test_caddy_health_spa_assets_and_access_logging() -> None:
+    """Health probes stay out of stdout logs and missing assets never use the SPA."""
+    conf = (INFRA / "Caddyfile").read_text(encoding="utf-8")
+    for expected in (
+        "method GET",
+        "path /healthz",
+        'respond "ok\n" 200',
+        'header Content-Type "text/plain; charset=utf-8"',
+        "log_skip /healthz",
+        "output stdout",
+        "format json",
+        "header /api/* >Cache-Control no-store",
+        'header /assets/* >Cache-Control "public, max-age=31536000, immutable"',
+        "header @spa >Cache-Control no-cache",
+        "try_files {path} /index.html",
+    ):
+        assert expected in conf
+    assert re.search(r"handle /assets/\*\s*\{\s*file_server\s*\}", conf)
+
+
+def test_web_is_non_root_read_only_and_drops_capabilities() -> None:
+    """Caddy needs only a writable temporary directory and an unprivileged port."""
+    web = services(PROD_FILE)["web"]
+    assert web["user"] == "10001:10001"
+    assert web["read_only"] is True
+    assert web["cap_drop"] == ["ALL"]
+    assert web["security_opt"] == ["no-new-privileges:true"]
+    assert web["tmpfs"] == ["/tmp:uid=10001,gid=10001,mode=0700"]
+    assert web["healthcheck"]["test"] == [
+        "CMD",
+        "wget",
+        "-q",
+        "-O",
+        "/dev/null",
+        "http://127.0.0.1:8080/healthz",
+    ]
+    dockerfile = (INFRA / "frontend.Dockerfile").read_text(encoding="utf-8")
+    runtime = dockerfile.split(" AS runtime", 1)[1]
+    assert re.search(r"FROM caddy:2\.\d+\.\d+-alpine@sha256:[0-9a-f]{64}", dockerfile)
+    assert "USER 10001:10001" in runtime
+    assert "setcap -r /usr/bin/caddy" in runtime
+    assert "XDG_DATA_HOME=/tmp/caddy/data XDG_CONFIG_HOME=/tmp/caddy/config" in runtime
+    assert "COPY --from=infra Caddyfile /etc/caddy/Caddyfile" in runtime
+    assert "COPY --from=build /app/dist /srv" in runtime
 
 
 def test_dockerignore_files_exclude_secrets_and_caches() -> None:
