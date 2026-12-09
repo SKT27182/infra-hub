@@ -3,11 +3,13 @@
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
+from pydantic import BaseModel
 
-from infra_docker import DockerClient
-from routers import services as services_router
-from services.base import BaseService
+from app.errors import ResourceConflictError, ResourceNotFoundError
+from app.infra_docker import DockerClient
+from app.routers import services as services_router
+from app.services.base import BaseService
+from app.services.registry import SERVICES
 
 
 class FakeContainer:
@@ -35,8 +37,15 @@ class ExampleService(BaseService):
     admin_container: str | None = "infra-example-admin"
     admin_url = "http://127.0.0.1:1234"
 
-    async def get_info(self) -> dict[str, Any]:
-        return {}
+    async def get_info(self) -> BaseModel:
+        return BaseModel()
+
+    @property
+    def connection_url(self) -> str:
+        return "test://localhost"
+
+    async def overview_metric(self) -> tuple[str, int]:
+        return "things", 1
 
 
 class EmbeddedAdminService(ExampleService):
@@ -76,9 +85,7 @@ def test_admin_status_is_serialized(
         monkeypatch,
         {
             "infra-example": FakeContainer("infra-example", "running", "healthy"),
-            "infra-example-admin": FakeContainer(
-                "infra-example-admin", status, health
-            ),
+            "infra-example-admin": FakeContainer("infra-example-admin", status, health),
         },
     )
 
@@ -154,7 +161,7 @@ async def test_admin_start_requires_running_primary(
         {"infra-example": FakeContainer("infra-example", "exited")},
     )
 
-    with pytest.raises(ValueError, match="must be running"):
+    with pytest.raises(ResourceConflictError, match="must be running"):
         await ExampleService().admin_action("start")
 
 
@@ -182,7 +189,7 @@ async def test_admin_stop_does_not_require_running_primary(
 
 @pytest.mark.asyncio
 async def test_embedded_admin_action_is_rejected() -> None:
-    with pytest.raises(LookupError, match="no separate admin container"):
+    with pytest.raises(ResourceNotFoundError, match="no separate admin container"):
         await EmbeddedAdminService().admin_action("start")
 
 
@@ -227,25 +234,68 @@ async def test_admin_router_maps_primary_dependency_to_conflict(
         monkeypatch,
         {"infra-example": FakeContainer("infra-example", "exited")},
     )
-    monkeypatch.setitem(services_router.SERVICES, "example", ExampleService())
+    monkeypatch.setitem(SERVICES, "example", ExampleService())
 
-    with pytest.raises(HTTPException) as caught:
+    with pytest.raises(ResourceConflictError, match="must be running"):
         await services_router._admin_action("example", "start")
-
-    assert caught.value.status_code == 409
-    assert "must be running" in str(caught.value.detail)
 
 
 @pytest.mark.asyncio
 async def test_admin_router_rejects_service_without_companion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setitem(
-        services_router.SERVICES, "embedded", EmbeddedAdminService()
-    )
+    monkeypatch.setitem(SERVICES, "embedded", EmbeddedAdminService())
 
-    with pytest.raises(HTTPException) as caught:
+    with pytest.raises(ResourceNotFoundError, match="no separate admin container"):
         await services_router._admin_action("embedded", "stop")
 
-    assert caught.value.status_code == 404
-    assert "no separate admin container" in str(caught.value.detail)
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["start", "stop", "restart"])
+async def test_missing_admin_container_is_skipped_for_group_actions(
+    monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    install_containers(
+        monkeypatch,
+        {"infra-example": FakeContainer("infra-example", "running", "healthy")},
+    )
+    calls: list[str] = []
+
+    async def perform_action(
+        cls: type[DockerClient],
+        target: str,
+        act: str,
+        timeout: float = 30.0,
+        allow_already_target: bool = False,
+    ) -> dict[str, Any]:
+        calls.append(target)
+        if target == "infra-example-admin":
+            raise LookupError("Infra Hub container not found")
+        return {"name": target, "state": "running"}
+
+    monkeypatch.setattr(DockerClient, "perform_action", classmethod(perform_action))
+
+    results = await ExampleService().action(action)  # type: ignore[arg-type]
+
+    assert [r["name"] for r in results] == ["infra-example"]
+
+
+@pytest.mark.asyncio
+async def test_missing_primary_container_is_still_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_containers(monkeypatch, {})
+
+    async def perform_action(
+        cls: type[DockerClient],
+        target: str,
+        act: str,
+        timeout: float = 30.0,
+        allow_already_target: bool = False,
+    ) -> dict[str, Any]:
+        raise LookupError("Infra Hub container not found")
+
+    monkeypatch.setattr(DockerClient, "perform_action", classmethod(perform_action))
+
+    with pytest.raises(ResourceNotFoundError):
+        await ExampleService().action("start")

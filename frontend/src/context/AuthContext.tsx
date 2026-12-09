@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
-import { getMe, logoutUser, type InfraUser } from '@/lib/api'
+import { getMe, logoutUser, tokenStore, type InfraUser } from '@/lib/api'
 
 interface AuthContextType {
   user: InfraUser | null
@@ -22,6 +22,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [])
 
   useEffect(() => {
+    if (!tokenStore.get()) {
+      setIsLoading(false)
+      return
+    }
     void refreshUser()
       .catch(() => {
         setUser(null)

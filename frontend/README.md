@@ -1,45 +1,30 @@
-# Infra Hub Frontend
+# Infra Hub frontend
 
-React + Vite dashboard for managing shared infrastructure services.
+React 19, Vite, Tailwind v4 and shadcn/ui dashboard. Node 26 and pnpm 12.26.0 (setup is in the [root README](../README.md)). It reads the root `.env` (`WEB_HOST`, `WEB_PORT`, `API_HOST`, `API_PORT`) and calls the backend through the relative `/api/v2` path: Vite proxies it in development, nginx in production.
 
-## Env configuration
+## Layout
 
-Use `frontend/.env`:
+| Path                                  | Contents                                           |
+| ------------------------------------- | -------------------------------------------------- |
+| `src/pages/`                          | Dashboard, containers, settings, login             |
+| `src/components/`                     | Shared components; `ui/` holds shadcn primitives   |
+| `src/components/services`, `service/` | Service rack and per-service pages                 |
+| `src/services/`                       | Per-service browsers (postgres, redis, ...)        |
+| `src/hooks/`, `src/context/`          | TanStack Query hooks, auth context                 |
+| `src/lib/`                            | API client, helpers, `api-schema.d.ts` (generated) |
+| `src/index.css`                       | Design tokens (rack-panel theme, IBM Plex fonts)   |
 
-```env
-VITE_PORT=5143
-VITE_HOST=127.0.0.1
-VITE_DEV_API_TARGET=http://127.0.0.1:8888
-```
+`src/lib/api-schema.d.ts` is generated from the backend OpenAPI schema. Never edit it; run `make api-types` from the repo root after changing backend schemas.
 
-- `VITE_PORT`: frontend dev/preview port
-- `VITE_DEV_API_TARGET`: backend target used by Vite dev proxy for `/api/v2`
+## Checks
 
-## API routing model
-
-Frontend calls **relative** `'/api/v2'` routes (no hardcoded backend host).
-
-- Local dev: Vite proxy forwards `/api/v2` -> `VITE_DEV_API_TARGET`
-- Server deploy: a same-origin proxy may forward `/api/v2` -> backend
-
-This avoids changing frontend code between local and production.
-
-## Development
+Run from this directory (or use `make check` at the repo root):
 
 ```bash
-pnpm install
-pnpm dev
-```
-
-## Build
-
-```bash
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm test
 pnpm build
-pnpm preview
+pnpm dev    # Vite dev server (needs the backend; `make dev` starts both)
 ```
-
-## Notes
-
-- Keep backend running before login or service actions.
-- If API calls fail in dev, check backend is reachable at `VITE_DEV_API_TARGET`.
-- Authentication uses an HttpOnly cookie. No bearer token or user record is stored in browser storage.

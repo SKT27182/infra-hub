@@ -1,0 +1,315 @@
+# The data services and admin UIs shared by the dev and prod stacks.
+# Not meant to be run on its own: use compose.dev.yaml or compose.prod.yaml.
+# Ports and credentials come from the repository-root .env (`make configure`).
+# Data lives in named Docker volumes. Required secrets fail fast when missing.
+
+services:
+  # =============================================================================
+  # PostgreSQL - Primary Relational Database
+  # =============================================================================
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    container_name: infra-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-54321}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      # PostgreSQL 18+ images keep PGDATA in a version-specific subdirectory of this path.
+      - postgres-data:/var/lib/postgresql
+    networks:
+      - infra-network
+
+  # =============================================================================
+  # Redis - In-Memory Cache & Pub/Sub
+  # =============================================================================
+  redis:
+    image: redis:8.8.6@sha256:4fb35a1fc33647cd0079c451d700f9207dde8c0fcad590ec40c924ecf22aaf2c
+    container_name: infra-redis
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${REDIS_PORT:-63791}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - redis-data:/data
+    networks:
+      - infra-network
+
+  # =============================================================================
+  # MongoDB - Document Database
+  # =============================================================================
+  mongodb:
+    image: mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4
+    container_name: infra-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?MONGO_USER is required}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?MONGO_PASSWORD is required}
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${MONGO_PORT:-27018}:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - mongodb-data:/data/db
+    networks:
+      - infra-network
+
+  # =============================================================================
+  # Qdrant - Vector Database (dashboard requires QDRANT_API_KEY when set)
+  # =============================================================================
+  qdrant:
+    image: qdrant/qdrant:v1.20.3@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649
+    container_name: infra-qdrant
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY is required}
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${QDRANT_HTTP_PORT:-6333}:6333"
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${QDRANT_GRPC_PORT:-6334}:6334"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'echo > /dev/tcp/127.0.0.1/6333' || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - infra-network
+
+  # =============================================================================
+  # RustFS - S3-Compatible Object Storage
+  # S3 API on 9000, web console on 9001 (served at /rustfs/console/).
+  # =============================================================================
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    container_name: infra-rustfs
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_VOLUMES: /data
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${RUSTFS_API_PORT:-9000}:9000"
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${RUSTFS_CONSOLE_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    volumes:
+      # The image's /data is owned by the unprivileged rustfs user (uid 10001),
+      # so a fresh named volume is writable without any chown workaround.
+      - rustfs-data:/data
+    networks:
+      - infra-network
+
+  # =============================================================================
+  # Neo4j - Graph Database
+  # =============================================================================
+  neo4j:
+    image: neo4j:2026.10.2-community@sha256:b7e43b361ed07269cd64dc00bfc8127f61606062dcf42fbbf12527071419bcd7
+    container_name: infra-neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:?NEO4J_USER is required}/${NEO4J_PASSWORD:?NEO4J_PASSWORD is required}
+      # The APOC plugin is downloaded at container start (needs network; not
+      # reproducible byte-for-byte). Remove if APOC is not needed.
+      NEO4J_PLUGINS: '["apoc"]'
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${NEO4J_BOLT_PORT:-7687}:7687"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q --spider http://127.0.0.1:7474 || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - neo4j-data:/data
+    networks:
+      - infra-network
+
+  # =============================================================================
+  # OpenSearch - Full-text search, autocomplete, k-NN vectors (local: security off)
+  # =============================================================================
+  opensearch:
+    image: opensearchproject/opensearch:3.10.0@sha256:02d6d6e40c820ae08233b60540aa5d3d9364d64e2dc724e38d6c8c794879b2a0
+    container_name: infra-opensearch
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: ${OPENSEARCH_JAVA_OPTS:--Xms512m -Xmx512m}
+      bootstrap.memory_lock: "true"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${OPENSEARCH_PORT:-9200}:9200"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf http://127.0.0.1:9200/_cluster/health || exit 1",
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    networks:
+      - infra-network
+
+  # =============================================================================
+  # Admin Tools
+  # =============================================================================
+  pgadmin:
+    image: dpage/pgadmin4:9.19.0@sha256:3591b3d02910dcd817dec6fcaa681c278ba6966945283dd0ea0042731c330c83
+    container_name: infra-pgadmin
+    profiles: ["admin"]
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:?PGADMIN_EMAIL is required}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?PGADMIN_PASSWORD is required}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${PGADMIN_PORT:-5050}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:80/misc/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - postgres
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    networks:
+      - infra-network
+
+  redisinsight:
+    image: redis/redisinsight:3.10.2@sha256:2c4684628233e6f3aee1d8279b54cd19f420afb64b8ce6d9cc477919c234373d
+    container_name: infra-redisinsight
+    profiles: ["admin"]
+    restart: unless-stopped
+    environment:
+      RI_REDIS_HOST: redis
+      RI_REDIS_PORT: "6379"
+      RI_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      RI_REDIS_ALIAS: infra-redis
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${REDISINSIGHT_PORT:-5540}:5540"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5540/api/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - redisinsight-data:/data
+    networks:
+      - infra-network
+
+  mongo-express:
+    image: mongo-express:1.0.2-20-alpine3.19@sha256:1aae0077525133249133d42980ba23998712a1077e02ac0ac295b50a7a79d550
+    container_name: infra-mongo-express
+    profiles: ["admin"]
+    restart: unless-stopped
+    environment:
+      ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_USER:?MONGO_USER is required}
+      ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_PASSWORD:?MONGO_PASSWORD is required}
+      ME_CONFIG_MONGODB_SERVER: mongodb
+      ME_CONFIG_BASICAUTH: "false"
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${MONGO_EXPRESS_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD", "sh", "-c", "wget -q --spider http://127.0.0.1:8081 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - mongodb
+    networks:
+      - infra-network
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:3.10.0@sha256:90e839fc7fb3ac80fbe87b0a08fe378ed9b7cb52fcbafa08840915f2b152bcf1
+    container_name: infra-opensearch-dashboards
+    profiles: ["admin"]
+    restart: unless-stopped
+    environment:
+      OPENSEARCH_HOSTS: '["http://opensearch:9200"]'
+      DISABLE_SECURITY_DASHBOARDS_PLUGIN: "true"
+    ports:
+      - "${SERVICE_BIND_HOST:-127.0.0.1}:${OPENSEARCH_DASHBOARDS_PORT:-5601}:5601"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf http://127.0.0.1:5601/api/status || exit 1",
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    depends_on:
+      opensearch:
+        condition: service_healthy
+    networks:
+      - infra-network
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  infra-network:
+    name: infra-network
+    driver: bridge
+
+# =============================================================================
+# Volumes (named; Docker initialises ownership from each image)
+# =============================================================================
+volumes:
+  postgres-data:
+  redis-data:
+  mongodb-data:
+  qdrant-data:
+  rustfs-data:
+  neo4j-data:
+  opensearch-data:
+  pgadmin-data:
+  redisinsight-data:

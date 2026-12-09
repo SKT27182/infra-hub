@@ -1,0 +1,12 @@
+# Development stack: the shared data services only. The API and web UI run on
+# the host (`make dev` / `make start`).
+#
+# Dev and prod are two ways to run Infra Hub on ONE host and deliberately share
+# the Compose project name (infra-hub), the network and the named volumes: data
+# written by one is visible to the other. Run only one of them at a time.
+#
+# Use: docker compose -f infra/compose.dev.yaml --env-file .env up -d --wait
+name: infra-hub
+
+include:
+  - compose.services.yaml

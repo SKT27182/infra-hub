@@ -1,86 +1,94 @@
-import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Server } from 'lucide-react'
-import { useAuth } from '@/context/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  AuthLoginLayout,
-  AuthLoginCardHeader,
-  CardContent,
-  CardFooter,
-} from '@/components/AuthLoginLayout'
+import { Label } from '@/components/ui/label'
+import { useAuth } from '@/context/AuthContext'
 import { loginUser } from '@/lib/api'
+import { describeError, type ErrorDetails } from '@/lib/api-error'
+import { safeNextPath } from '@/lib/auth-http'
 
 export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState<ErrorDetails | null>(null)
+  const [submitting, setSubmitting] = useState(false)
   const { login } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setIsLoading(true)
-    setError('')
-
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    setSubmitting(true)
+    setError(null)
     try {
       const user = await loginUser(email, password)
       login(user)
-      navigate('/')
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Login failed')
-    } finally {
-      setIsLoading(false)
+      navigate(safeNextPath(searchParams.get('next')), { replace: true })
+    } catch (caught) {
+      setError(describeError(caught))
+      setSubmitting(false)
     }
   }
 
   return (
-    <AuthLoginLayout
-      productName="Infra Hub"
-      tagline="Infrastructure control plane"
-      icon={<Server className="h-8 w-8" />}
-      footer="Contact administrator for access"
-    >
-      <AuthLoginCardHeader
-        title="Welcome back"
-        description="Sign in to manage services"
-      />
-      <form onSubmit={handleSubmit}>
-        <CardContent className="space-y-4">
+    <div className="flex min-h-dvh items-center justify-center bg-background p-4">
+      <div className="w-full max-w-sm">
+        <div className="mb-8 flex items-center gap-3">
+          <Server className="size-7 text-primary" aria-hidden="true" />
+          <div>
+            <h1 className="text-2xl leading-8 font-semibold">Infra Hub</h1>
+            <p className="text-muted-foreground">Run the shared data services on this machine.</p>
+          </div>
+        </div>
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4 rounded-lg border bg-card p-5"
+          noValidate
+        >
           {error && (
-            <div className="rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {error}
+            <div role="alert" className="rounded-md border border-destructive/60 p-3">
+              <p className="text-destructive">{error.message}</p>
+              {error.requestId && (
+                <p className="mt-1 font-mono text-xs text-muted-foreground">
+                  Request ID {error.requestId}
+                </p>
+              )}
             </div>
           )}
           <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="email">Email</label>
+            <Label htmlFor="email">Email</Label>
             <Input
               id="email"
               type="email"
-              placeholder="email@example.com"
+              autoComplete="username"
+              autoFocus
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(event) => setEmail(event.target.value)}
               required
             />
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="password">Password</label>
+            <Label htmlFor="password">Password</Label>
             <Input
               id="password"
               type="password"
+              autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(event) => setPassword(event.target.value)}
               required
             />
           </div>
-          <Button type="submit" className="w-full" disabled={isLoading}>
-            {isLoading ? 'Logging in…' : 'Login'}
+          <Button type="submit" className="w-full" disabled={submitting}>
+            {submitting ? 'Signing in…' : 'Sign in'}
           </Button>
-        </CardContent>
-      </form>
-      <CardFooter />
-    </AuthLoginLayout>
+        </form>
+        <p className="mt-4 text-center text-xs text-muted-foreground">
+          Need an account? Ask whoever runs this Infra Hub to create one.
+        </p>
+      </div>
+    </div>
   )
 }

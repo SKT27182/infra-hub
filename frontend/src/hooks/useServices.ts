@@ -1,119 +1,125 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import {
-  getServices,
-  getService,
-  getServiceHealth,
   getServiceInfo,
-  startService,
-  stopService,
-  restartService,
-  startServiceAdmin,
-  stopServiceAdmin,
   getServiceLogs,
-  getInfraContainers,
-  type ServiceStatus,
-  type AllServicesResponse,
+  getServicesOverview,
+  runAdminAction,
+  runServiceAction,
+  type ApiError,
+  type ServiceAction,
+  type ServiceActionResponse,
+  type ServiceInfoFor,
+  type ServiceInfoName,
+  type ServiceOverview,
 } from '@/lib/api'
+import { adminUiLabel } from '@/lib/services-meta'
+import { describeError } from '@/lib/api-error'
+import { POLL_INTERVAL_MS, queryKeys } from '@/hooks/query-keys'
 
-export function useServices() {
-  return useQuery<AllServicesResponse>({
-    queryKey: ['services'],
-    queryFn: getServices,
-    refetchInterval: 5000,
-  })
-}
-
-export function useService(name: string) {
-  return useQuery<ServiceStatus>({
-    queryKey: ['service', name],
-    queryFn: () => getService(name),
-    refetchInterval: 5000,
-    enabled: !!name,
-  })
-}
-
-export function useServiceHealth(name: string) {
+/** Dashboard and navigation data: status plus one cheap metric per service (cached 5 s). */
+export function useServicesOverview() {
   return useQuery({
-    queryKey: ['service-health', name],
-    queryFn: () => getServiceHealth(name),
-    enabled: !!name,
+    queryKey: queryKeys.services.overview,
+    queryFn: ({ signal }) => getServicesOverview(signal),
+    refetchInterval: POLL_INTERVAL_MS,
   })
 }
 
-export function useServiceInfo(name: string) {
+/** Detailed, service-specific info. Not polled and never used by the dashboard. */
+export function useServiceInfo<N extends ServiceInfoName>(name: N, enabled = true) {
+  return useQuery<ServiceInfoFor<N>, ApiError>({
+    queryKey: queryKeys.services.info(name),
+    queryFn: ({ signal }) => getServiceInfo(name, signal),
+    enabled,
+  })
+}
+
+export const LOG_REFRESH_MS = 10_000
+
+export function useServiceLogs(name: string, tail: number, autoRefresh: boolean) {
   return useQuery({
-    queryKey: ['service-info', name],
-    queryFn: () => getServiceInfo(name),
-    enabled: !!name,
+    queryKey: queryKeys.services.logs(name, tail),
+    queryFn: ({ signal }) => getServiceLogs(name, tail, signal),
+    enabled: Boolean(name),
+    refetchInterval: autoRefresh ? LOG_REFRESH_MS : false,
   })
 }
 
-export function useServiceLogs(name: string, tail = 100) {
-  return useQuery({
-    queryKey: ['service-logs', name, tail],
-    queryFn: () => getServiceLogs(name, tail),
-    enabled: !!name,
-    refetchInterval: 10000,
+const PAST_TENSE: Record<ServiceAction, string> = {
+  start: 'started',
+  stop: 'stopped',
+  restart: 'restarted',
+}
+
+/** Refresh everything that shows this service (status, info, logs) and the container lists. */
+export function invalidateService(queryClient: QueryClient, name: string): Promise<unknown> {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.services.overview }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.services.one(name) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.containers.all }),
+  ])
+}
+
+export function notifyFailure(title: string, error: unknown): void {
+  const { message, requestId } = describeError(error)
+  toast.error(title, {
+    description: requestId ? `${message} (request ${requestId})` : message,
   })
 }
 
-export function useInfraContainers() {
-  return useQuery({
-    queryKey: ['containers', 'infra'],
-    queryFn: getInfraContainers,
-    refetchInterval: 5000,
-  })
+export interface ServiceActionVariables {
+  name: string
+  displayName: string
+  action: ServiceAction
 }
 
-export function useServiceActions(name: string) {
+/** Start, stop or restart a service; toasts use the same verb as the button that was pressed. */
+export function useServiceAction() {
   const queryClient = useQueryClient()
-
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['services'] })
-    queryClient.invalidateQueries({ queryKey: ['service', name] })
-    queryClient.invalidateQueries({ queryKey: ['service-info', name] })
-    queryClient.invalidateQueries({ queryKey: ['service-health', name] })
-    queryClient.invalidateQueries({ queryKey: ['containers'] })
-  }
-
-  const start = useMutation({
-    mutationFn: () => startService(name),
-    onSuccess: invalidate,
+  return useMutation<ServiceActionResponse, ApiError, ServiceActionVariables>({
+    mutationFn: ({ name, action }) => runServiceAction(name, action),
+    onSuccess: (_result, { name, displayName, action }) => {
+      toast.success(`${displayName} ${PAST_TENSE[action]}`)
+      return invalidateService(queryClient, name)
+    },
+    onError: (error, { displayName, action }) => {
+      notifyFailure(`Could not ${action} ${displayName}`, error)
+    },
   })
-
-  const stop = useMutation({
-    mutationFn: () => stopService(name),
-    onSuccess: invalidate,
-  })
-
-  const restart = useMutation({
-    mutationFn: () => restartService(name),
-    onSuccess: invalidate,
-  })
-
-  return { start, stop, restart }
 }
 
-export function useAdminActions(name: string) {
+export interface AdminActionVariables {
+  name: string
+  adminLabel: string
+  action: 'start' | 'stop'
+}
+
+/** Start or stop a service's on-demand admin UI container. */
+export function useAdminAction() {
   const queryClient = useQueryClient()
+  return useMutation<ServiceActionResponse, ApiError, AdminActionVariables>({
+    mutationFn: ({ name, action }) => runAdminAction(name, action),
+    onSuccess: (_result, { name, adminLabel, action }) => {
+      toast.success(`${adminLabel} ${PAST_TENSE[action]}`)
+      return invalidateService(queryClient, name)
+    },
+    onError: (error, { adminLabel, action }) => {
+      notifyFailure(`Could not ${action} ${adminLabel}`, error)
+    },
+  })
+}
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['services'] })
-    queryClient.invalidateQueries({ queryKey: ['service', name] })
-    queryClient.invalidateQueries({ queryKey: ['service-info', name] })
-    queryClient.invalidateQueries({ queryKey: ['service-health', name] })
-    queryClient.invalidateQueries({ queryKey: ['containers'] })
+/** Action state and handlers for one service's controls (rack row and service page share it). */
+export function useServiceControls(service: Pick<ServiceOverview, 'name' | 'display_name'>) {
+  const serviceAction = useServiceAction()
+  const adminAction = useAdminAction()
+  const { name, display_name: displayName } = service
+  return {
+    pending: serviceAction.isPending ? serviceAction.variables.action : null,
+    adminPending: adminAction.isPending ? adminAction.variables.action : null,
+    onAction: (action: ServiceAction) => serviceAction.mutate({ name, displayName, action }),
+    onAdminAction: (action: 'start' | 'stop') =>
+      adminAction.mutate({ name, adminLabel: adminUiLabel(name), action }),
   }
-
-  const start = useMutation({
-    mutationFn: () => startServiceAdmin(name),
-    onSuccess: invalidate,
-  })
-
-  const stop = useMutation({
-    mutationFn: () => stopServiceAdmin(name),
-    onSuccess: invalidate,
-  })
-
-  return { start, stop }
 }

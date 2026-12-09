@@ -153,3 +153,69 @@
 - Never remove functionality unless instructed
 - Preserve backward compatibility
 - Prefer minimal diffs
+
+---
+
+## Project: Infra Hub
+
+Shared data services (PostgreSQL, Redis, MongoDB, Qdrant, RustFS, Neo4j, OpenSearch) in Docker, managed by a FastAPI backend and a React dashboard. The rules above apply; these are the project specifics.
+
+### Layout
+
+- `backend/app/`: `main.py`, `config.py` (Settings), `cli.py`, `routers/`, `services/` (one adapter per data service, auth, registry), `db/` (models, session, provisioning), `errors.py`, `schemas.py`, `infra_docker.py`; `backend/alembic/`; `backend/tests/`
+- `frontend/src/`: `pages/`, `components/` (`ui/` = shadcn), `services/` (per-service browsers), `hooks/`, `lib/` (`api-schema.d.ts` is generated)
+- `infra/`: compose files (`services`, `dev`, `prod`), Dockerfiles, nginx, socket-proxy HAProxy config
+- `scripts/`: `configure_env.py` (creates `.env`), `devctl.py` (host processes); stdlib only
+
+### Commands
+
+- `make help` lists targets. Run `make check` before finishing; it never modifies files.
+- Run `make test-integration` (needs `make up bootstrap`) when touching adapters or the database layer.
+- Run `make api-types` after changing backend schemas or routes; `make check` fails on stale `api-schema.d.ts`. Never edit that file by hand.
+- Dependencies are locked: `uv sync --locked`, `pnpm install --frozen-lockfile`.
+
+### Configuration
+
+- Never read, print or edit `.env` files. Use `.env.example` for names and defaults.
+- A new variable goes into `.env.example`, `Settings` (`app/config.py`), and the compose files that need it. Secrets must also be added to `GENERATED_KEYS` in `scripts/configure_env.py`.
+- `.env` syntax is a restricted dotenv subset; `$` is forbidden in values.
+- `SERVICE_BIND_HOST` must stay loopback (OpenSearch and Mongo Express run without auth).
+
+### Database
+
+- Models live in `app/db`. Schema changes need an Alembic migration (`uv run alembic revision --autogenerate`), reviewed by hand; `alembic check` must pass.
+- Migrations run with the migrator role through `make migrate` or `make bootstrap`, never at app start. The API uses the limited app role.
+
+### API
+
+- All routes are under `/api/v2`, with Pydantic request and response models.
+- Raise typed domain errors from `app/errors.py`; the app turns them into the v2 error envelope. Never log or return driver messages, stack traces or secrets.
+- Use 201 for creates, 204 for empty-body success (delete, logout).
+
+### Auth
+
+- One account kind: every active user is an administrator. JWT bearer, HS256 fixed server-side, `token_version` revocation, Argon2id.
+- Accounts are managed only through the CLI. Do not add signup or user-management endpoints or UI.
+- Login throttling is per process, so production runs one uvicorn worker.
+
+### Docker access
+
+- The production API reaches Docker only through `docker-socket-proxy`. A new Docker API call must be allowed in the proxy environment in `infra/compose.prod.yaml` and in the allow-list in `infra/docker-socket-proxy.haproxy.cfg`, with a test in `test_compose_policy.py`.
+- Dev and prod share the Compose project and volumes; never run both. Use named volumes, no bind mounts.
+
+### Frontend
+
+- Use the generated API types; do not hand-write response shapes.
+- Reuse shared components (`ConfirmDialog`, `CopyField`, `DataTable`, `EmptyState`, `ErrorState`, `StatusLamp`, ...) and the design tokens in `src/index.css` (the "rack panel" look: panels, lamps, IBM Plex).
+- Sentence-case copy. No `window.confirm`, `window.alert` or `window.open`; use `ConfirmDialog` and `ExternalLink`.
+- The auth token lives in `sessionStorage` only.
+
+### Testing
+
+- Tests are deterministic and need no network beyond the dev stack. Slow or live tests carry the `integration` marker (`INFRA_HUB_INTEGRATION=1`).
+- Integration and UI tests create resources prefixed `ih_test_` / `ih_ui_` and always remove them.
+
+### Commits
+
+- Format `type(scope): subject`, subject at most 50 characters.
+- Types: `chore`, `docs`, `feat`, `fix`, `refactor`, `style`, `test`. Scopes: `backend`, `frontend`, `infra`, `general`.

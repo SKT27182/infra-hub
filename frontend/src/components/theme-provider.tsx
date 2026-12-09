@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useState } from "react"
-import { applyAccentTokens, loadAccentId } from "@/lib/accent-presets"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { applyAccentTokens, loadAccentId } from '@/lib/accent-presets'
 
-type Theme = "dark" | "light" | "system"
+export type Theme = 'dark' | 'light' | 'system'
+export type ResolvedTheme = 'dark' | 'light'
 
 interface ThemeProviderProps {
   children: React.ReactNode
@@ -11,67 +12,76 @@ interface ThemeProviderProps {
 
 interface ThemeProviderState {
   theme: Theme
+  resolvedTheme: ResolvedTheme
   setTheme: (theme: Theme) => void
 }
 
-const initialState: ThemeProviderState = {
-  theme: "system",
-  setTheme: () => null,
+const ThemeProviderContext = createContext<ThemeProviderState | undefined>(undefined)
+
+const DARK_QUERY = '(prefers-color-scheme: dark)'
+
+function systemTheme(): ResolvedTheme {
+  if (typeof window.matchMedia !== 'function') return 'dark'
+  return window.matchMedia(DARK_QUERY).matches ? 'dark' : 'light'
 }
 
-const ThemeProviderContext = createContext<ThemeProviderState>(initialState)
+function readStoredTheme(storageKey: string, fallback: Theme): Theme {
+  try {
+    const stored = localStorage.getItem(storageKey)
+    return stored === 'dark' || stored === 'light' || stored === 'system' ? stored : fallback
+  } catch {
+    return fallback
+  }
+}
 
 export function ThemeProvider({
   children,
-  defaultTheme = "system",
-  storageKey = "vite-ui-theme",
-  ...props
+  defaultTheme = 'system',
+  storageKey = 'vite-ui-theme',
 }: ThemeProviderProps) {
-  const [theme, setTheme] = useState<Theme>(
-    () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
-  )
+  const [theme, setThemeState] = useState<Theme>(() => readStoredTheme(storageKey, defaultTheme))
+  const [system, setSystem] = useState<ResolvedTheme>(systemTheme)
+  const resolvedTheme: ResolvedTheme = theme === 'system' ? system : theme
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia(DARK_QUERY)
+    const onChange = () => setSystem(media.matches ? 'dark' : 'light')
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
 
   useEffect(() => {
     const root = window.document.documentElement
+    root.classList.remove('light', 'dark')
+    root.classList.add(resolvedTheme)
+    applyAccentTokens(loadAccentId(), resolvedTheme)
+  }, [resolvedTheme])
 
-    root.classList.remove("light", "dark")
-
-    let resolved: "light" | "dark" = "dark"
-    if (theme === "system") {
-      resolved = window.matchMedia("(prefers-color-scheme: dark)")
-        .matches
-        ? "dark"
-        : "light"
-      root.classList.add(resolved)
-    } else {
-      resolved = theme
-      root.classList.add(theme)
-    }
-    applyAccentTokens(loadAccentId(), resolved)
-  }, [theme])
-
-  const value = {
-    theme,
-    setTheme: (theme: Theme) => {
-      localStorage.setItem(storageKey, theme)
-      setTheme(theme)
+  const setTheme = useCallback(
+    (next: Theme) => {
+      try {
+        localStorage.setItem(storageKey, next)
+      } catch {
+        // The preference simply will not persist.
+      }
+      setThemeState(next)
     },
-  }
-
-  return (
-    <ThemeProviderContext.Provider {...props} value={value}>
-      {children}
-    </ThemeProviderContext.Provider>
+    [storageKey],
   )
+
+  const value = useMemo(
+    () => ({ theme, resolvedTheme, setTheme }),
+    [theme, resolvedTheme, setTheme],
+  )
+
+  return <ThemeProviderContext.Provider value={value}>{children}</ThemeProviderContext.Provider>
 }
 
 // This hook intentionally shares the provider's private context.
 // eslint-disable-next-line react-refresh/only-export-components
 export const useTheme = () => {
   const context = useContext(ThemeProviderContext)
-
-  if (context === undefined)
-    throw new Error("useTheme must be used within a ThemeProvider")
-
+  if (context === undefined) throw new Error('useTheme must be used within a ThemeProvider')
   return context
 }

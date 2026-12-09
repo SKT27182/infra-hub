@@ -49,3 +49,14 @@ node_modules/
 *.tsbuildinfo
 .next/
 out/
+
+# Local run artifacts
+.run/
+*.pid
+frontend/dist/
+
+# Coverage
+coverage/
+.coverage
+htmlcov/
+.env.lock

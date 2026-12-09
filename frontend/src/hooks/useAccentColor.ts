@@ -1,41 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTheme } from '@/components/theme-provider'
-import {
-  type AccentId,
-  applyAccentTokens,
-  loadAccentId,
-  saveAccentId,
-} from '@/lib/accent-presets'
-
-function resolveThemeMode(theme: string): 'light' | 'dark' {
-  if (theme === 'dark') return 'dark'
-  if (theme === 'light') return 'light'
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-}
+import { type AccentId, applyAccentTokens, loadAccentId, saveAccentId } from '@/lib/accent-presets'
 
 export function useAccentColor() {
-  const { theme } = useTheme()
+  const { resolvedTheme } = useTheme()
   const [accentId, setAccentId] = useState<AccentId>(loadAccentId)
 
-  const apply = useCallback(
-    (id: AccentId) => {
-      applyAccentTokens(id, resolveThemeMode(theme))
-    },
-    [theme]
-  )
-
   useEffect(() => {
-    apply(accentId)
-  }, [accentId, apply])
+    applyAccentTokens(accentId, resolvedTheme)
+  }, [accentId, resolvedTheme])
 
-  const setAccent = useCallback(
-    (id: AccentId) => {
-      saveAccentId(id)
-      setAccentId(id)
-      applyAccentTokens(id, resolveThemeMode(theme))
-    },
-    [theme]
-  )
+  const setAccent = useCallback((id: AccentId) => {
+    saveAccentId(id)
+    setAccentId(id)
+  }, [])
 
   return { accentId, setAccent }
 }

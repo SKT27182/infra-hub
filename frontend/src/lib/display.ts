@@ -1,5 +1,5 @@
 export function userDisplayName(
-  user: { name?: string | null; email?: string } | null | undefined
+  user: { name?: string | null; email?: string } | null | undefined,
 ): string {
   if (!user) return 'User'
   const trimmed = user.name?.trim()
@@ -9,7 +9,7 @@ export function userDisplayName(
 }
 
 export function userInitial(
-  user: { name?: string | null; email?: string } | null | undefined
+  user: { name?: string | null; email?: string } | null | undefined,
 ): string {
   return userDisplayName(user)[0]?.toUpperCase() ?? '?'
 }

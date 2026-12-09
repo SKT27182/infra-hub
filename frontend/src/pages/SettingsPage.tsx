@@ -1,290 +1,241 @@
-import { useState, useEffect } from 'react'
-import { Settings, User, Palette, Key, Save } from 'lucide-react'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { cn } from '@/lib/utils'
-import { useTheme } from '@/components/theme-provider'
-import { ThemeToggle } from '@/components/layout/ThemeToggle'
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { toast } from 'sonner'
 import { AccentPicker } from '@/components/AccentPicker'
+import { PageHeader } from '@/components/PageHeader'
+import { useTheme, type Theme } from '@/components/theme-provider'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { useAuth } from '@/context/AuthContext'
-import { updateProfile, changePassword } from '@/lib/api'
-import { userDisplayName, userInitial } from '@/lib/display'
-import { useNavigate } from 'react-router-dom'
+import { useChangePassword, useUpdateProfile } from '@/hooks'
+import { describeError } from '@/lib/api-error'
 
-export function SettingsPage() {
-  const { user, logout, refreshUser } = useAuth()
-  const navigate = useNavigate()
-  const { theme, setTheme } = useTheme()
-  const [activeTab, setActiveTab] = useState<'profile' | 'appearance'>('profile')
+const MIN_PASSWORD = 12
+const MAX_PASSWORD = 256
+const THEME_OPTIONS: { value: Theme; label: string }[] = [
+  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
+  { value: 'system', label: 'Match system' },
+]
 
+function FieldError({ message }: { message: string | null }) {
+  return message ? (
+    <p role="alert" className="text-destructive">
+      {message}
+    </p>
+  ) : null
+}
+
+function ProfileCard() {
+  const { user, refreshUser } = useAuth()
+  const update = useUpdateProfile()
   const [name, setName] = useState(user?.name ?? '')
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [profileError, setProfileError] = useState('')
-  const [profileSuccess, setProfileSuccess] = useState('')
-  const [passwordError, setPasswordError] = useState('')
-  const [passwordSuccess, setPasswordSuccess] = useState('')
-  const [savingProfile, setSavingProfile] = useState(false)
-  const [savingPassword, setSavingPassword] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    setName(user?.name ?? '')
-  }, [user?.name])
-
-  const tabs = [
-    { id: 'profile' as const, label: 'Profile', icon: User },
-    { id: 'appearance' as const, label: 'Appearance', icon: Palette },
-  ]
-
-  const handleSaveProfile = async () => {
-    setProfileError('')
-    setProfileSuccess('')
-    if (!name.trim()) {
-      setProfileError('Name is required')
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    const trimmed = name.trim()
+    if (!trimmed) {
+      setError('Enter a display name.')
       return
     }
-    setSavingProfile(true)
+    setError(null)
     try {
-      await updateProfile(name.trim())
+      await update.mutateAsync(trimmed)
       await refreshUser()
-      setProfileSuccess('Profile updated')
-    } catch (err: unknown) {
-      setProfileError(err instanceof Error ? err.message : 'Failed to update profile')
-    } finally {
-      setSavingProfile(false)
+      toast.success('Profile saved')
+    } catch (caught) {
+      setError(describeError(caught).message)
     }
-  }
-
-  const handleChangePassword = async () => {
-    setPasswordError('')
-    setPasswordSuccess('')
-    if (newPassword !== confirmPassword) {
-      setPasswordError('Passwords do not match')
-      return
-    }
-    if (newPassword.length < 12) {
-      setPasswordError('Password must be at least 12 characters')
-      return
-    }
-    setSavingPassword(true)
-    try {
-      await changePassword(currentPassword, newPassword)
-      setCurrentPassword('')
-      setNewPassword('')
-      setConfirmPassword('')
-      await logout()
-      navigate('/login')
-    } catch (err: unknown) {
-      setPasswordError(err instanceof Error ? err.message : 'Failed to update password')
-    } finally {
-      setSavingPassword(false)
-    }
-  }
-
-  const handleLogout = async () => {
-    await logout()
-    navigate('/login')
   }
 
   return (
-    <div className="animate-fade-in max-w-4xl mx-auto space-y-8">
-      <div className="flex items-center gap-4">
-        <div className="p-3 rounded-xl bg-primary/10">
-          <Settings className="h-6 w-6 text-primary" />
+    <Card>
+      <CardHeader>
+        <CardTitle>Profile</CardTitle>
+        <CardDescription>How you appear in Infra Hub.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={submit} className="max-w-md space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="profile-email">Email</Label>
+            <Input id="profile-email" type="email" value={user?.email ?? ''} disabled readOnly />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="profile-name">Display name</Label>
+            <Input
+              id="profile-name"
+              value={name}
+              maxLength={255}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </div>
+          <FieldError message={error} />
+          <Button type="submit" disabled={update.isPending}>
+            {update.isPending ? 'Saving…' : 'Save profile'}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+function PasswordCard() {
+  const { refreshUser } = useAuth()
+  const change = useChangePassword()
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (next.length < MIN_PASSWORD || next.length > MAX_PASSWORD) {
+      setError(`Use ${MIN_PASSWORD} to ${MAX_PASSWORD} characters for the new password.`)
+      return
+    }
+    if (next !== confirm) {
+      setError('The new password and its confirmation do not match.')
+      return
+    }
+    setError(null)
+    try {
+      await change.mutateAsync({ currentPassword: current, newPassword: next })
+      setCurrent('')
+      setNext('')
+      setConfirm('')
+      await refreshUser()
+      toast.success('Password changed', { description: 'Your other sessions were signed out.' })
+    } catch (caught) {
+      setError(describeError(caught).message)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Password</CardTitle>
+        <CardDescription>
+          Changing your password signs out every other session. This one stays signed in.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={submit} className="max-w-md space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="current-password">Current password</Label>
+            <Input
+              id="current-password"
+              type="password"
+              autoComplete="current-password"
+              value={current}
+              onChange={(event) => setCurrent(event.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="new-password">New password</Label>
+            <Input
+              id="new-password"
+              type="password"
+              autoComplete="new-password"
+              value={next}
+              onChange={(event) => setNext(event.target.value)}
+              required
+            />
+            <p className="text-xs text-muted-foreground">
+              {MIN_PASSWORD} to {MAX_PASSWORD} characters.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="confirm-password">Confirm new password</Label>
+            <Input
+              id="confirm-password"
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(event) => setConfirm(event.target.value)}
+              required
+            />
+          </div>
+          <FieldError message={error} />
+          <Button type="submit" disabled={change.isPending}>
+            {change.isPending ? 'Changing…' : 'Change password'}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+function AppearanceCard() {
+  const { theme, setTheme } = useTheme()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Appearance</CardTitle>
+        <CardDescription>Theme and accent colour for this browser.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <div className="space-y-2">
+          <p className="font-medium">Theme</p>
+          <div role="group" aria-label="Theme" className="flex flex-wrap gap-2">
+            {THEME_OPTIONS.map((option) => (
+              <Button
+                key={option.value}
+                type="button"
+                size="sm"
+                variant={theme === option.value ? 'default' : 'outline'}
+                aria-pressed={theme === option.value}
+                onClick={() => setTheme(option.value)}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
         </div>
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
-          <p className="text-muted-foreground">
-            Manage your account and preferences
+        <div className="space-y-2">
+          <p className="font-medium">Accent colour</p>
+          <p className="text-xs text-muted-foreground">
+            Used for buttons, links and focus. Status colours never change.
           </p>
+          <AccentPicker />
         </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function SessionCard() {
+  const { logout } = useAuth()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Session</CardTitle>
+        <CardDescription>
+          Signing out ends this session and every other session of your account, on all devices.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Button type="button" variant="outline" onClick={() => void logout()}>
+          Sign out of all devices
+        </Button>
+      </CardContent>
+    </Card>
+  )
+}
+
+export function SettingsPage() {
+  return (
+    <>
+      <PageHeader title="Settings" description="Your account and how Infra Hub looks." />
+      <div className="max-w-3xl space-y-6">
+        <ProfileCard />
+        <PasswordCard />
+        <AppearanceCard />
+        <SessionCard />
       </div>
-
-      <div className="flex flex-col md:flex-row gap-6 md:gap-8">
-        <nav className="w-full md:w-48 space-y-1 flex md:flex-col flex-row flex-wrap gap-1">
-          {tabs.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setActiveTab(id)}
-              className={cn(
-                'w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
-                activeTab === id
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-muted-foreground hover:bg-muted'
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="flex-1 space-y-6">
-          {activeTab === 'profile' && (
-            <>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Profile Information</CardTitle>
-                  <CardDescription>Update your account details</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="flex items-center gap-4 mb-2">
-                    <div className="h-16 w-16 rounded-full bg-primary/20 flex items-center justify-center text-2xl font-bold text-primary">
-                      {userInitial(user)}
-                    </div>
-                    <div>
-                      <p className="font-medium">{userDisplayName(user)}</p>
-                      <p className="text-sm text-muted-foreground">Infrastructure administrator</p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label htmlFor="profile-email" className="text-sm font-medium">
-                      Email
-                    </label>
-                    <Input
-                      id="profile-email"
-                      type="email"
-                      value={user?.email || ''}
-                      disabled
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Email cannot be changed
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label htmlFor="profile-name" className="text-sm font-medium">
-                      Display name
-                    </label>
-                    <Input
-                      id="profile-name"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                  </div>
-
-                  {profileError && (
-                    <p className="text-sm text-destructive">{profileError}</p>
-                  )}
-                  {profileSuccess && (
-                    <p className="text-sm text-primary">{profileSuccess}</p>
-                  )}
-
-                  <Button onClick={handleSaveProfile} disabled={savingProfile}>
-                    <Save className="h-4 w-4 mr-2" />
-                    {savingProfile ? 'Saving...' : 'Save profile'}
-                  </Button>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Key className="h-5 w-5" />
-                    Change Password
-                  </CardTitle>
-                  <CardDescription>Update your account password</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Current password</label>
-                    <Input
-                      type="password"
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      autoComplete="current-password"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">New password</label>
-                    <Input
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      autoComplete="new-password"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Confirm new password</label>
-                    <Input
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      autoComplete="new-password"
-                    />
-                  </div>
-                  {passwordError && (
-                    <p className="text-sm text-destructive">{passwordError}</p>
-                  )}
-                  {passwordSuccess && (
-                    <p className="text-sm text-primary">{passwordSuccess}</p>
-                  )}
-                  <Button onClick={handleChangePassword} disabled={savingPassword}>
-                    <Save className="h-4 w-4 mr-2" />
-                    {savingPassword ? 'Updating...' : 'Update password'}
-                  </Button>
-                </CardContent>
-              </Card>
-
-              <Card className="border-destructive/50">
-                <CardHeader>
-                  <CardTitle className="text-destructive">Danger Zone</CardTitle>
-                  <CardDescription>Irreversible actions</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <Button variant="destructive" onClick={() => void handleLogout()}>
-                    Sign out
-                  </Button>
-                </CardContent>
-              </Card>
-            </>
-          )}
-
-          {activeTab === 'appearance' && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Appearance</CardTitle>
-                <CardDescription>Customize how Infra Hub looks</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                <div className="space-y-3">
-                  <label className="text-sm font-medium">Theme</label>
-                  <div className="flex flex-wrap items-center gap-3">
-                    {(['light', 'dark', 'system'] as const).map((mode) => (
-                      <Button
-                        key={mode}
-                        type="button"
-                        variant={theme === mode ? 'default' : 'outline'}
-                        size="sm"
-                        onClick={() => setTheme(mode)}
-                        className="capitalize"
-                      >
-                        {mode}
-                      </Button>
-                    ))}
-                    <ThemeToggle />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Accent color</label>
-                  <AccentPicker />
-                </div>
-              </CardContent>
-            </Card>
-          )}
-        </div>
-      </div>
-    </div>
+    </>
   )
 }
