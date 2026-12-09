@@ -210,6 +210,55 @@ def test_admin_services_are_created_stopped_by_the_makefile() -> None:
     assert "up -d --wait --wait-timeout 300 $(CORE_SERVICES)" in makefile
 
 
+def _parse_makefile_targets(text: str) -> dict[str, tuple[list[str], list[str]]]:
+    targets: dict[str, tuple[list[str], list[str]]] = {}
+    current: str | None = None
+    for line in text.splitlines():
+        if line.startswith("\t") and current is not None:
+            targets[current][1].append(line.lstrip("\t"))
+            continue
+        current = None
+        match = re.match(r"^([A-Za-z0-9_-]+):\s*([^#]*)", line)
+        if match:
+            name = match.group(1)
+            prereqs = match.group(2).split()
+            targets[name] = (prereqs, [])
+            current = name
+    return targets
+
+
+def _expand_recipes(
+    target: str, targets: dict[str, tuple[list[str], list[str]]]
+) -> list[str]:
+    prereqs, recipe = targets[target]
+    commands: list[str] = []
+    for prereq in prereqs:
+        if prereq in targets:
+            commands.extend(_expand_recipes(prereq, targets))
+    commands.extend(recipe)
+    return commands
+
+
+def test_up_and_prod_up_initialize_data_dirs_before_creating_containers() -> None:
+    """data-init init must run before compose creates any bind-mounted containers."""
+    targets = _parse_makefile_targets(MAKEFILE.read_text(encoding="utf-8"))
+    for target, compose_macro in (
+        ("up", "$(COMPOSE_DEV)"),
+        ("prod-up", "$(COMPOSE_PROD)"),
+    ):
+        commands = _expand_recipes(target, targets)
+        init_cmd = f"{compose_macro} run --rm --no-deps data-init init"
+        assert init_cmd in commands, target
+        init_index = commands.index(init_cmd)
+        create_or_up = [
+            idx
+            for idx, cmd in enumerate(commands)
+            if compose_macro in cmd and re.search(r"\b(up|create)\b", cmd) is not None
+        ]
+        assert create_or_up, target
+        assert all(init_index < idx for idx in create_or_up), (target, commands)
+
+
 # --- dev file ----------------------------------------------------------
 
 

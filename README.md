@@ -47,11 +47,12 @@ All configuration lives in one root `.env`, created by `make configure` (also ru
 
 For example, `DATA_DIR=/srv/infra-hub make up` uses `/srv/infra-hub`. Use the same value for dev, prod, backup and reset. Make validates and exports an absolute path before every Compose command, then creates the parent as the invoking user. It refuses `/`, your home, the repo root, source directories (`backend`, `frontend`, `infra`, `scripts`), and paths containing whitespace, `:` or `$`, including symlink aliases. The default `/data/` directory is gitignored and outside all build/check contexts. Custom locations should also be outside source directories and version control.
 
-`data-init` runs once as root without networking and prepares the service folders before the data services start. Service bind mounts refuse automatic source creation, preventing Docker from silently making root-owned directories. For direct Compose use, create the parent first and export an absolute validated `DATA_DIR`:
+`data-init` runs once as root without networking and prepares the service folders before the data services start. Service bind mounts refuse automatic source creation, preventing Docker from silently making root-owned directories; because Compose creates service containers before running `depends_on`, use `make up` / `make prod-up`, or run `data-init` before `docker compose ... up` on a fresh `DATA_DIR`:
 
 ```bash
 export DATA_DIR="$(python3 scripts/data_dir.py)"
 mkdir -p "$DATA_DIR"
+docker compose -f infra/compose.dev.yaml --env-file .env run --rm --no-deps data-init init
 docker compose -f infra/compose.dev.yaml --env-file .env up -d --wait
 ```
 

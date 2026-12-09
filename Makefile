@@ -23,8 +23,8 @@ $(error Do not run this target with sudo or as root; run it as your normal user)
 endif
 endif
 
-.PHONY: api-types api-types-check help configure setup up down ps infra-logs bootstrap migrate dev start stop restart status health \
-	logs logs-backend logs-frontend prod-build prod-up prod-down prod-logs prod-config \
+.PHONY: api-types api-types-check help configure setup data-dirs up down ps infra-logs bootstrap migrate dev start stop restart status health \
+	logs logs-backend logs-frontend prod-build prod-data-dirs prod-up prod-down prod-logs prod-config \
 	format lint typecheck test test-integration check hooks pre-commit reset \
 	users user-create user-password user-disable user-enable
 
@@ -47,7 +47,10 @@ setup: configure ## configure + install backend and frontend dependencies (locke
 
 # --- data services (Docker) ---------------------------------------------
 
-up: configure ## Start the 7 data services (waits for healthy) and create the admin UIs (stopped)
+data-dirs: configure
+	$(COMPOSE_DEV) run --rm --no-deps data-init init
+
+up: data-dirs ## Start the 7 data services (waits for healthy) and create the admin UIs (stopped)
 	$(COMPOSE_DEV) up -d --wait --wait-timeout 300 $(CORE_SERVICES)
 	$(COMPOSE_DEV) --profile admin create $(ADMIN_SERVICES)
 
@@ -106,7 +109,10 @@ logs-frontend: ## Follow the frontend log
 prod-build: ## Build the backend and web images
 	$(COMPOSE_PROD) build
 
-prod-up: ## Start the production stack (waits for healthy); stop dev first (make down)
+prod-data-dirs:
+	$(COMPOSE_PROD) run --rm --no-deps data-init init
+
+prod-up: prod-data-dirs ## Start the production stack (waits for healthy); stop dev first (make down)
 	$(COMPOSE_PROD) up -d --wait --wait-timeout 300
 	$(COMPOSE_PROD) --profile admin create $(ADMIN_SERVICES)
 

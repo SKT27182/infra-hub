@@ -44,7 +44,7 @@ Object data is not copied automatically. If it matters, run the old MinIO agains
 
 ## Moving from named volumes to DATA_DIR
 
-Keep your credentials and use the same pinned service versions during this storage migration. Never run dev and prod together. Do not prune or delete the old named volumes until you have verified the copy and a backup. The older bind data under `~/.local/share/projects/infra-hub/volumes` is neither used nor deleted.
+Keep your credentials and use the same pinned service versions during this storage migration. Never run dev and prod together. Do not prune or delete the old named volumes until you have verified the copy and a backup. The older bind data under `~/.local/share/projects/infra-hub/volumes` is neither used nor deleted. Because service bind mounts set `create_host_path: false`, always use `make up` / `make prod-up` or run `data-init` first on a fresh `DATA_DIR` before running `docker compose ... up`.
 
 Before taking down the old containers, inspect their mounts to identify image-created anonymous volumes belonging to this project (MongoDB `/data/configdb` and Neo4j `/logs`). Save their volume names. Stop the active stack, and archive any Qdrant snapshots (`/qdrant/snapshots`) or RustFS logs (`/logs`) in container layers with `docker cp` before `down` removes those containers.
 
