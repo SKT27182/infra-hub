@@ -295,6 +295,10 @@ def start_service(
 
 
 def _group_alive(pgid: int) -> bool:
+    # Reap if the group leader is our own child: on Linux, killpg(pgid, 0)
+    # still succeeds while an unreaped zombie remains in the process group.
+    with contextlib.suppress(ChildProcessError):
+        os.waitpid(pgid, os.WNOHANG)
     try:
         os.killpg(pgid, 0)
     except (ProcessLookupError, PermissionError):
@@ -460,14 +464,22 @@ def run_foreground(root: Path, specs: Mapping[str, ServiceSpec]) -> int:
                 break
             time.sleep(POLL_SECONDS)
     finally:
+
+        def _any_group_alive() -> bool:
+            alive = False
+            for process in processes.values():
+                process.poll()
+                if _group_alive(process.pid):
+                    alive = True
+            return alive
+
         for process in processes.values():
             _signal_group(process.pid, signal.SIGTERM)
         deadline = time.monotonic() + STOP_TIMEOUT_SECONDS
-        while time.monotonic() < deadline and any(
-            _group_alive(p.pid) for p in processes.values()
-        ):
+        while time.monotonic() < deadline and _any_group_alive():
             time.sleep(POLL_SECONDS)
         for process in processes.values():
+            process.poll()
             if _group_alive(process.pid):
                 _signal_group(process.pid, signal.SIGKILL)
             process.wait()
