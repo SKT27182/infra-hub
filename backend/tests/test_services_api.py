@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth import security as auth
 from app.config import settings
 from app.db.models import User
 from app.db.session import get_session
@@ -19,12 +20,9 @@ from app.errors import (
     UpstreamTimeoutError,
 )
 from app.main import create_app
-from app.schemas import (
-    MongoCountResult,
-    PostgresQueryResponse,
-    RedisQueryResponse,
-)
-from app.services import auth
+from app.services.mongodb.schemas import MongoCountResult
+from app.services.postgres.schemas import PostgresQueryResponse
+from app.services.redis.schemas import RedisQueryResponse
 from app.services.registry import mongodb, opensearch, postgres, qdrant, redis, rustfs
 
 

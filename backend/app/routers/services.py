@@ -6,17 +6,33 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 
+from app.auth.security import get_current_user
 from app.config import settings
 from app.errors import ResourceNotFoundError, UpstreamTimeoutError
 from app.schemas import (
+    ResourceCreated,
+    ServiceActionResponse,
+    ServiceHealthDetails,
+    ServiceHealthResponse,
+    ServiceListResponse,
+    ServiceLogsResponse,
+    ServicesOverviewResponse,
+    ServiceStatus,
+)
+from app.services.base import BaseService
+from app.services.mongodb.schemas import (
     MongoCountResult,
     MongoFindResult,
     MongoNamesResult,
     MongoQueryRequest,
     MongoQueryResponse,
+)
+from app.services.neo4j.schemas import (
     Neo4jNamesResult,
     Neo4jQueryRequest,
     Neo4jQueryResponse,
+)
+from app.services.opensearch.schemas import (
     OpenSearchHealthResult,
     OpenSearchHitsResult,
     OpenSearchIndexInfoResult,
@@ -24,34 +40,18 @@ from app.schemas import (
     OpenSearchQueryRequest,
     OpenSearchQueryResponse,
     OpenSearchSuggestResult,
-    PostgresQueryRequest,
-    PostgresQueryResponse,
+)
+from app.services.overview import overview_cache
+from app.services.postgres.schemas import PostgresQueryRequest, PostgresQueryResponse
+from app.services.qdrant.schemas import (
     QdrantCollectionResult,
     QdrantCollectionsResult,
     QdrantQueryRequest,
     QdrantQueryResponse,
     QdrantScrollResult,
     QdrantSearchResult,
-    RedisQueryRequest,
-    RedisQueryResponse,
-    ResourceCreated,
-    RustFSBucketsResult,
-    RustFSObjectsResult,
-    RustFSQueryRequest,
-    RustFSQueryResponse,
-    RustFSStatResult,
-    ServiceActionResponse,
-    ServiceHealthDetails,
-    ServiceHealthResponse,
-    ServiceInfoResponse,
-    ServiceListResponse,
-    ServiceLogsResponse,
-    ServicesOverviewResponse,
-    ServiceStatus,
 )
-from app.services.auth import get_current_user
-from app.services.base import BaseService
-from app.services.overview import overview_cache
+from app.services.redis.schemas import RedisQueryRequest, RedisQueryResponse
 from app.services.registry import (
     SERVICES,
     mongodb,
@@ -61,6 +61,14 @@ from app.services.registry import (
     qdrant,
     redis,
     rustfs,
+)
+from app.services.responses import ServiceInfoResponse
+from app.services.rustfs.schemas import (
+    RustFSBucketsResult,
+    RustFSObjectsResult,
+    RustFSQueryRequest,
+    RustFSQueryResponse,
+    RustFSStatResult,
 )
 from app.validators import (
     BucketName,

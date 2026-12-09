@@ -1,4 +1,4 @@
-import { ServicePage, type ServiceDefinition } from '@/components/service/ServicePage'
+import { ServicePage, type ServiceDefinition } from '@/components/service-page/ServicePage'
 import { postgresConnect } from '@/lib/connect'
 import { PostgresOverview } from './Overview'
 import { PostgresQuery } from './Query'

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy import text
 
 from app import __version__
+from app.auth.security import get_current_user
 from app.config import settings
 from app.db.session import get_engine
 from app.errors import (
@@ -25,7 +26,6 @@ from app.schemas import (
     ReadyResponse,
     ServiceActionResponse,
 )
-from app.services.auth import get_current_user
 from app.validators import ContainerIdentifier
 
 logger = logging.getLogger(__name__)

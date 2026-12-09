@@ -7,13 +7,13 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth import security as auth
 from app.config import settings
 from app.db.models import User
 from app.db.session import get_session
 from app.errors import ResourceNotFoundError
 from app.infra_docker import DockerClient
 from app.main import create_app
-from app.services import auth
 from app.services.registry import SERVICES, redis
 
 
@@ -145,13 +145,8 @@ def test_hanging_service_info_is_504_not_a_hang(
 def test_info_response_is_wrapped_with_the_service_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.schemas import (
-        AdminAccess,
-        RedisConnection,
-        RedisInfo,
-        RedisMemory,
-        ServiceStatus,
-    )
+    from app.schemas import AdminAccess, ServiceStatus
+    from app.services.redis.schemas import RedisConnection, RedisInfo, RedisMemory
 
     info = RedisInfo(
         status=ServiceStatus(

@@ -10,11 +10,16 @@ FastAPI service (`/api/v2`) that reports on and controls the shared data service
 | `app/config.py` | `Settings` loaded from the root `.env` |
 | `app/cli.py` | `python -m app.cli`: bootstrap, migrate, accounts, `openapi` |
 | `app/routers/` | `auth`, `health`, `services` endpoints |
-| `app/services/` | One adapter per data service, auth, overview, registry |
+| [app/auth/](app/auth/) | Security, login throttle and user store |
+| [app/services/](app/services/) | Service folders with adapters and schemas; shared base, registry, overview and admin access |
+| [app/services/qdrant/adapter.py](app/services/qdrant/adapter.py), [schemas.py](app/services/qdrant/schemas.py) | Example service implementation and API models |
+| [app/services/responses.py](app/services/responses.py) | Discriminated service-info response union |
+| [app/schemas.py](app/schemas.py) | Shared API models |
 | `app/db/` | SQLAlchemy models, async session, role provisioning |
 | `app/infra_docker.py` | Docker client (container state and actions) |
 | `alembic/` | Migrations (run by the migrator role, never at startup) |
-| `tests/` | pytest; the `integration` marker needs the dev PostgreSQL |
+| `tests/` | Shared pytest tests and auth tests; the `integration` marker needs the dev stack |
+| [tests/services/](tests/services/) | Unit and integration tests grouped by service |
 
 ## Checks
 

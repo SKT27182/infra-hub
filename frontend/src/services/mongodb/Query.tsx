@@ -8,7 +8,7 @@ import { PickSelect } from '@/components/console/PickSelect'
 import { RunBar } from '@/components/console/RunBar'
 import { ErrorState } from '@/components/ErrorState'
 import { JsonView } from '@/components/JsonView'
-import type { ServiceTabProps } from '@/components/service/ServicePage'
+import type { ServiceTabProps } from '@/components/service-page/ServicePage'
 import { mongodbQuery, type ApiError, type MongoQueryRequest } from '@/lib/api'
 import { parseJsonObject } from '@/lib/json-input'
 import {
@@ -20,7 +20,7 @@ import {
   reset,
   withResult,
   type PageState,
-} from '@/lib/mongo-paging'
+} from '@/services/mongodb/paging'
 import { queryKeys } from '@/hooks'
 
 type FindRequest = Extract<MongoQueryRequest, { action: 'find' }>

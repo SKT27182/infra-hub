@@ -1,4 +1,4 @@
-import { ServicePage, type ServiceDefinition } from '@/components/service/ServicePage'
+import { ServicePage, type ServiceDefinition } from '@/components/service-page/ServicePage'
 import { qdrantConnect } from '@/lib/connect'
 import { QdrantOverview } from './Overview'
 import { QdrantQuery } from './Query'

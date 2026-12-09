@@ -21,9 +21,9 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app import cli
+from app.auth import user_db
 from app.config import settings
 from app.db.session import build_engine, dispose_engine
-from app.services import user_db
 
 pytestmark = pytest.mark.integration
 

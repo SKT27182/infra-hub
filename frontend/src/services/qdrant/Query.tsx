@@ -11,7 +11,7 @@ import { PickSelect } from '@/components/console/PickSelect'
 import { RunBar } from '@/components/console/RunBar'
 import { DataTable } from '@/components/DataTable'
 import { ErrorState } from '@/components/ErrorState'
-import type { ServiceTabProps } from '@/components/service/ServicePage'
+import type { ServiceTabProps } from '@/components/service-page/ServicePage'
 import { qdrantQuery, type ApiError, type QdrantQueryResponse } from '@/lib/api'
 import { parseVector } from '@/lib/json-input'
 

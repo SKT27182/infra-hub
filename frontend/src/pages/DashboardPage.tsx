@@ -1,6 +1,6 @@
 import { ErrorState } from '@/components/ErrorState'
 import { PageHeader } from '@/components/PageHeader'
-import { ServiceRack, ServiceRackSkeleton } from '@/components/services/ServiceRack'
+import { ServiceRack, ServiceRackSkeleton } from '@/components/rack/ServiceRack'
 import { useServicesOverview } from '@/hooks'
 import { describeError } from '@/lib/api-error'
 import { serviceLampState, summarizeServices } from '@/lib/service-state'

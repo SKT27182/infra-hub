@@ -15,7 +15,7 @@ import {
 import { PickSelect } from '@/components/console/PickSelect'
 import { CopyField } from '@/components/CopyField'
 import { ErrorState } from '@/components/ErrorState'
-import type { ServiceTabProps } from '@/components/service/ServicePage'
+import type { ServiceTabProps } from '@/components/service-page/ServicePage'
 import { queryKeys } from '@/hooks'
 import { rustfsQuery } from '@/lib/api'
 import { formatBytes, formatDateTime } from '@/lib/services-meta'

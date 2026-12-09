@@ -6,14 +6,14 @@ import { RunBar } from '@/components/console/RunBar'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DataTable } from '@/components/DataTable'
 import { ErrorState } from '@/components/ErrorState'
-import type { ServiceTabProps } from '@/components/service/ServicePage'
+import type { ServiceTabProps } from '@/components/service-page/ServicePage'
 import {
   postgresQuery,
   type ApiError,
   type PostgresQueryRequest,
   type PostgresQueryResponse,
 } from '@/lib/api'
-import { isWriteStatement } from '@/lib/sql'
+import { isWriteStatement } from '@/services/postgres/sql'
 
 const STARTER = `SELECT table_schema, table_name
 FROM information_schema.tables

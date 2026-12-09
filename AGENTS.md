@@ -162,10 +162,16 @@ Shared data services (PostgreSQL, Redis, MongoDB, Qdrant, RustFS, Neo4j, OpenSea
 
 ### Layout
 
-- `backend/app/`: `main.py`, `config.py` (Settings), `cli.py`, `routers/`, `services/` (one adapter per data service, auth, registry), `db/` (models, session, provisioning), `errors.py`, `schemas.py`, `infra_docker.py`; `backend/alembic/`; `backend/tests/`
-- `frontend/src/`: `pages/`, `components/` (`ui/` = shadcn), `services/` (per-service browsers), `hooks/`, `lib/` (`api-schema.d.ts` is generated)
+- [backend/app/](backend/app/): app setup, Settings, CLI, routers, [auth/](backend/app/auth/), database code, errors and shared [schemas.py](backend/app/schemas.py).
+- [backend/app/services/](backend/app/services/): one folder per service with [adapter.py](backend/app/services/qdrant/adapter.py) and [schemas.py](backend/app/services/qdrant/schemas.py) (Qdrant shown); shared base, registry, overview, admin access and [responses.py](backend/app/services/responses.py) response unions.
+- [backend/tests/](backend/tests/): shared tests, auth tests and service tests grouped by name (see [services/qdrant/](backend/tests/services/qdrant/)).
+- [frontend/src/](frontend/src/): shared pages, hooks and library code; each service folder holds its pages and helpers (see [services/qdrant/](frontend/src/services/qdrant/)); [components/service-page/](frontend/src/components/service-page/) holds shared service-page components and [components/rack/](frontend/src/components/rack/) holds the dashboard rack.
 - `infra/`: compose files (`services`, `dev`, `prod`), Dockerfiles, nginx, socket-proxy HAProxy config
 - `scripts/`: `configure_env.py` (creates `.env`), `devctl.py` (host processes); stdlib only
+
+### Adding a service
+
+Follow [Adding a service](docs/ADDING_A_SERVICE.md) for the configuration, backend, frontend and test checklist.
 
 ### Commands
 

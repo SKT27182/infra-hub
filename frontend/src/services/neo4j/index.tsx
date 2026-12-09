@@ -1,4 +1,4 @@
-import { ServicePage, type ServiceDefinition } from '@/components/service/ServicePage'
+import { ServicePage, type ServiceDefinition } from '@/components/service-page/ServicePage'
 import { neo4jConnect } from '@/lib/connect'
 import { Neo4jOverview } from './Overview'
 import { Neo4jQuery } from './Query'

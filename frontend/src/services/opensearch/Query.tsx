@@ -9,7 +9,7 @@ import { RunBar } from '@/components/console/RunBar'
 import { DataTable } from '@/components/DataTable'
 import { ErrorState } from '@/components/ErrorState'
 import { JsonView } from '@/components/JsonView'
-import type { ServiceTabProps } from '@/components/service/ServicePage'
+import type { ServiceTabProps } from '@/components/service-page/ServicePage'
 import {
   opensearchQuery,
   type ApiError,

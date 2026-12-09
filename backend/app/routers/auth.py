@@ -6,12 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import security as auth
+from app.auth import user_db
+from app.auth.login_throttle import login_throttle
+from app.auth.user_db import PublicUser, UserStoreUnavailableError
 from app.config import settings
 from app.db.models import User
 from app.db.session import get_session
-from app.services import auth, user_db
-from app.services.login_throttle import login_throttle
-from app.services.user_db import PublicUser, UserStoreUnavailableError
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 

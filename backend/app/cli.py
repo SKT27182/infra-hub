@@ -24,11 +24,12 @@ from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.exc import DBAPIError
 
 from alembic import command
+from app.auth import security as auth
+from app.auth import user_db
 from app.config import MissingSettingError, Settings, get_settings
 from app.db import provision as provisioning
 from app.db.session import dispose_engine, get_sessionmaker
 from app.logging_config import configure_logging
-from app.services import auth, user_db
 
 logger = logging.getLogger("infra_hub.cli")
 

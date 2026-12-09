@@ -7,9 +7,9 @@ import { RunBar } from '@/components/console/RunBar'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DataTable } from '@/components/DataTable'
 import { ErrorState } from '@/components/ErrorState'
-import type { ServiceTabProps } from '@/components/service/ServicePage'
+import type { ServiceTabProps } from '@/components/service-page/ServicePage'
 import { neo4jQuery, type ApiError, type Neo4jQueryResponse } from '@/lib/api'
-import { isWriteCypher, labelQuery, relationshipQuery } from '@/lib/cypher'
+import { isWriteCypher, labelQuery, relationshipQuery } from '@/services/neo4j/cypher'
 import { parseJsonObject } from '@/lib/json-input'
 
 type CypherResult = Extract<Neo4jQueryResponse, { action: 'run_cypher' }>

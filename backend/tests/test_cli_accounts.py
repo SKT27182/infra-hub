@@ -7,8 +7,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app import cli
+from app.auth import security as auth
+from app.auth import user_db
 from app.db.models import User
-from app.services import auth, user_db
 
 
 def make_user(email: str, user_id: int, active: bool = True) -> User:

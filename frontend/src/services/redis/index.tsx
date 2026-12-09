@@ -1,4 +1,4 @@
-import { ServicePage, type ServiceDefinition } from '@/components/service/ServicePage'
+import { ServicePage, type ServiceDefinition } from '@/components/service-page/ServicePage'
 import { redisConnect } from '@/lib/connect'
 import { RedisOverview } from './Overview'
 import { RedisQuery } from './Query'

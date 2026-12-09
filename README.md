@@ -141,8 +141,45 @@ make prod-down
 - Keep production values in an untracked file and select it: `ENV_FILE=.env.production make prod-up` (the same variable works for every `prod-*` target).
 - The API never touches the Docker socket. It talks to `docker-socket-proxy`, whose HAProxy allow-list (`infra/docker-socket-proxy.haproxy.cfg`) only permits listing, inspecting, reading logs/stats and start/stop/restart of containers. Create, exec and delete are denied.
 - Run one uvicorn worker (the image does); login throttling is per process.
-- The stack binds loopback only. For remote access put a TLS reverse proxy in front of `web`. nginx sets security headers and a Content-Security-Policy.
+- The stack binds loopback only. Use the private VM access options below. nginx sets security headers and a Content-Security-Policy.
 - Never run dev and prod at the same time.
+
+### Private access on the VM
+
+Infra Hub is never exposed to the public internet. Deploy on the VM after stopping dev with the production commands above:
+
+```bash
+make prod-build prod-up
+```
+
+Keep `SERVICE_BIND_HOST=127.0.0.1` and `PROD_WEB_PORT=8080` in the VM configuration. [Production Compose](infra/compose.prod.yaml) publishes web on `SERVICE_BIND_HOST:PROD_WEB_PORT`, so these values bind it to `127.0.0.1:8080`. The defaults are in [.env.example](.env.example). Do not publish the port on `0.0.0.0`. Do not put Infra Hub behind a public domain or public reverse proxy.
+
+Tailscale is recommended for phones and laptops on your tailnet. On a VM already connected to the tailnet, enable Serve once:
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:8080
+```
+
+Open `https://<vm-name>.<tailnet>.ts.net:8443` from a device on that tailnet. Port 443 on this VM's tailnet address is already used by another app, so Infra Hub uses 8443. Check or remove this Serve endpoint on the VM:
+
+```bash
+tailscale serve status
+tailscale serve --https=8443 off
+```
+
+From a laptop, SSH port forwarding is an alternative:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 <vm>
+```
+
+Keep SSH running and open `http://localhost:8080`. The Ports panel in VS Code Remote-SSH can also forward the VM's port 8080. If `PROD_WEB_PORT` changes, use that port as the Serve target and SSH destination.
+
+No production host or origin setting needs changing for either URL. [nginx](infra/nginx.conf) accepts both hosts and proxies the relative API path; production fixes `CORS_ORIGINS` to empty, and `WEB_ALLOWED_HOSTS` only affects Vite development and preview servers. Login uses bearer tokens in `sessionStorage`, so it also works over the SSH HTTP URL without a Secure cookie or HTTPS redirect.
+
+nginx replaces incoming `X-Forwarded-For` with its TCP peer address, and uvicorn trusts only nginx; clients through these local forwards share an IP throttle bucket (the exact peer IP depends on Docker networking), while the per-email limit still applies.
+
+These forwards cover the dashboard and its API. Separate service admin UIs and data ports need their own private forwards; the displayed connection strings and admin links use `SERVICE_PUBLIC_HOST` and each service's published port.
 
 ## Backups and restore
 
@@ -183,7 +220,7 @@ OpenSearch and Mongo Express run without authentication and OpenSearch Dashboard
 
 ## Security model
 
-- Data services publish ports on loopback only. Do not expose them; use an SSH tunnel or a TLS reverse proxy with its own authentication.
+- Data services publish ports on loopback only. Keep them private; use SSH tunnels for remote connections.
 - API authentication is a JWT bearer token with server-side revocation (`token_version`); passwords use Argon2id; secrets are random and generated locally.
 - Infra Hub's own tables are only touched through the limited app role. The API does hold the data services' admin credentials, because managing them is its purpose.
 - Docker access goes through the socket proxy allow-list in production.

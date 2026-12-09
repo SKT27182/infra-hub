@@ -1,4 +1,4 @@
-import { ServicePage, type ServiceDefinition } from '@/components/service/ServicePage'
+import { ServicePage, type ServiceDefinition } from '@/components/service-page/ServicePage'
 import { rustfsConnect } from '@/lib/connect'
 import { RustFSOverview } from './Overview'
 import { RustFSQuery } from './Query'

@@ -1,5 +1,5 @@
-import { StatGrid } from '@/components/service/StatGrid'
-import type { ServiceTabProps } from '@/components/service/ServicePage'
+import { StatGrid } from '@/components/service-page/StatGrid'
+import type { ServiceTabProps } from '@/components/service-page/ServicePage'
 import { MetricStat } from '@/components/MetricStat'
 
 function formatUptime(seconds: number): string {

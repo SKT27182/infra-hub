@@ -1,4 +1,4 @@
-import { ServicePage, type ServiceDefinition } from '@/components/service/ServicePage'
+import { ServicePage, type ServiceDefinition } from '@/components/service-page/ServicePage'
 import { opensearchConnect } from '@/lib/connect'
 import { OpenSearchOverview } from './Overview'
 import { OpenSearchQuery } from './Query'

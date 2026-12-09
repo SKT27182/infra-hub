@@ -4,15 +4,16 @@ React 19, Vite, Tailwind v4 and shadcn/ui dashboard. Node 26 and pnpm 12.26.0 (s
 
 ## Layout
 
-| Path                                  | Contents                                           |
-| ------------------------------------- | -------------------------------------------------- |
-| `src/pages/`                          | Dashboard, containers, settings, login             |
-| `src/components/`                     | Shared components; `ui/` holds shadcn primitives   |
-| `src/components/services`, `service/` | Service rack and per-service pages                 |
-| `src/services/`                       | Per-service browsers (postgres, redis, ...)        |
-| `src/hooks/`, `src/context/`          | TanStack Query hooks, auth context                 |
-| `src/lib/`                            | API client, helpers, `api-schema.d.ts` (generated) |
-| `src/index.css`                       | Design tokens (rack-panel theme, IBM Plex fonts)   |
+| Path                                                         | Contents                                                                        |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `src/pages/`                                                 | Dashboard, containers, settings, login                                          |
+| `src/components/`                                            | Shared components; `ui/` holds shadcn primitives                                |
+| [src/components/rack/](src/components/rack/)                 | Dashboard service rack                                                          |
+| [src/components/service-page/](src/components/service-page/) | Shared service-page components                                                  |
+| [src/services/](src/services/)                               | One folder per service with Overview, Query, index and service-specific helpers |
+| `src/hooks/`, `src/context/`                                 | TanStack Query hooks, auth context                                              |
+| `src/lib/`                                                   | API client, helpers, `api-schema.d.ts` (generated)                              |
+| `src/index.css`                                              | Design tokens (rack-panel theme, IBM Plex fonts)                                |
 
 `src/lib/api-schema.d.ts` is generated from the backend OpenAPI schema. Never edit it; run `make api-types` from the repo root after changing backend schemas.
 

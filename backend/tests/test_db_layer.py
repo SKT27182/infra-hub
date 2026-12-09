@@ -1,6 +1,7 @@
 """Unit tests for the database layer (no live PostgreSQL required)."""
 
 import io
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -8,17 +9,19 @@ import asyncpg
 import pytest
 from pydantic import SecretStr
 from pydantic import ValidationError as PydanticValidationError
+from sqlalchemy import URL
 from sqlalchemy.exc import OperationalError
 
 from alembic import command
 from app import cli
-from app.config import Settings
+from app.auth import user_db
+from app.config import Settings, settings
+from app.db import provision, session
 from app.db import provision as prov
 from app.db.base import APP_SCHEMA, Base
 from app.db.models import User
 from app.db.session import build_engine, dispose_engine, get_engine
 from app.infra_docker import DockerClient
-from app.services import user_db
 
 NASTY = "p@ss:w/rd%41 #x'\""
 
@@ -321,3 +324,75 @@ async def test_bootstrap_runs_steps_in_order_and_stops_on_failure(
     with pytest.raises(prov.ProvisionError):
         await cli.run_bootstrap(make_settings(), 1.0)
     assert calls == ["wait", "provision", "migrate"]
+
+
+SENTINEL = "s3ntinel-p4ssw0rd"  # pragma: allowlist secret
+
+
+def test_app_engine_hides_parameters() -> None:
+    assert session.build_engine().sync_engine.hide_parameters is True
+
+
+class _BrokenEngine:
+    async def dispose(self) -> None:
+        return None
+
+    def connect(self) -> Any:
+        raise OSError("unreachable")
+
+
+@pytest.mark.asyncio
+async def test_provisioning_engines_hide_parameters_and_log_no_secret(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    kwargs_seen: list[dict[str, Any]] = []
+
+    def fake_engine(*_args: Any, **kwargs: Any) -> _BrokenEngine:
+        kwargs_seen.append(kwargs)
+        return _BrokenEngine()
+
+    monkeypatch.setattr(provision, "create_async_engine", fake_engine)
+    url = URL.create("postgresql+asyncpg", "u", SENTINEL, "127.0.0.1", 5432, "d")
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(provision.ProvisionError):
+        await provision.verify_login(url, "migrator", 1.0)
+    with pytest.raises(provision.ProvisionError):
+        await provision.wait_for_database(settings, 0.0, interval=0.0)
+    with pytest.raises(OSError):
+        await provision.provision(settings)
+    assert kwargs_seen and all(k.get("hide_parameters") is True for k in kwargs_seen)
+    for record in caplog.records:
+        blob = f"{record.getMessage()} {record.args} {record.__dict__}"
+        assert SENTINEL not in blob
+
+
+@pytest.mark.asyncio
+async def test_create_role_never_logs_the_password(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    conn = MagicMock()
+    exists = MagicMock()
+    exists.scalar.return_value = None
+    built = MagicMock()
+    built.scalar_one.return_value = f"CREATE ROLE r PASSWORD '{SENTINEL}'"
+    conn.execute = AsyncMock(side_effect=[exists, built])
+    conn.exec_driver_sql = AsyncMock()
+    caplog.set_level(logging.DEBUG)
+    await provision.create_role_if_missing(conn, "r", SecretStr(SENTINEL))
+    for record in caplog.records:
+        assert SENTINEL not in f"{record.getMessage()} {record.args}"
+
+
+def test_alembic_env_engine_hides_parameters() -> None:
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "alembic" / "env.py").read_text()
+    assert "create_async_engine(settings.migrator_db_url, hide_parameters=True)" in text
+
+
+def test_reset_hint_names_the_real_command() -> None:
+    from pathlib import Path
+
+    text = Path(provision.__file__).read_text()
+    assert "make clean-hard" not in text
+    assert "make reset CONFIRM=infra-hub" in text

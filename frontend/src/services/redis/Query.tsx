@@ -13,8 +13,8 @@ import {
   type RedisQueryRequest,
   type RedisQueryResponse,
 } from '@/lib/api'
-import { labelBinary } from '@/lib/redis-result'
-import { tokenizeCommand } from '@/lib/redis-command'
+import { labelBinary } from '@/services/redis/result'
+import { tokenizeCommand } from '@/services/redis/command'
 
 const HISTORY_LIMIT = 20
 const CONFIRMATION_REQUIRED = 'confirmation_required'

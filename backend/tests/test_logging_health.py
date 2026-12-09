@@ -14,19 +14,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
 from app import __version__
+from app.auth import security as auth
 from app.config import settings
 from app.db.models import User
 from app.db.session import get_session
 from app.errors import UpstreamError
 from app.infra_docker import DockerClient
-from app.logging_config import (
-    HANDLER_MARKER,
-    configure_logging,
-    request_id_var,
-)
+from app.logging_config import HANDLER_MARKER, configure_logging, request_id_var
 from app.main import create_app
 from app.routers import health
-from app.services import auth
 from app.services.postgres import PostgresService
 
 
@@ -73,9 +69,6 @@ def make_client(config: Any = settings, authenticated: bool = False) -> TestClie
     if authenticated:
         app.dependency_overrides[auth.get_current_user] = user
     return TestClient(app)
-
-
-# --- JSON format --------------------------------------------------------
 
 
 def test_json_line_has_required_fields_and_request_id(json_logs: Any) -> None:
@@ -134,9 +127,6 @@ def test_configure_logging_is_idempotent(json_logs: Any) -> None:
     assert logging.getLogger("httpx").level >= logging.WARNING
 
 
-# --- access log ---------------------------------------------------------
-
-
 def test_access_log_has_no_query_string_and_carries_request_id(json_logs: Any) -> None:
     client = make_client()
     response = client.get("/api/v2/health/live?email=a@b.co&token=sentinel-query")
@@ -150,9 +140,6 @@ def test_access_log_has_no_query_string_and_carries_request_id(json_logs: Any) -
     assert record["request_id"] == response.headers["x-request-id"]
     assert record["client"]
     assert "sentinel-query" not in json.dumps(record)
-
-
-# --- secrets never reach logs -------------------------------------------
 
 
 def secret_values() -> list[str]:
@@ -179,11 +166,11 @@ async def test_secrets_do_not_appear_in_logs(
 ) -> None:
     password = settings.postgres_password.get_secret_value()
     leaky = AsyncMock(side_effect=Exception(f"connect failed password={password}"))
-    monkeypatch.setattr("app.services.postgres.asyncpg.connect", leaky)
+    monkeypatch.setattr("app.services.postgres.adapter.asyncpg.connect", leaky)
     with pytest.raises(UpstreamError):
         await PostgresService().query("SELECT 'sentinel-query-text'")
 
-    from app.services import user_db
+    from app.auth import user_db
 
     monkeypatch.setattr(user_db, "get_by_email", AsyncMock(return_value=None))
     client = make_client()
@@ -207,9 +194,6 @@ async def test_secrets_do_not_appear_in_logs(
         assert secret not in output
     assert "ghost@example.com" not in output  # login emails are DEBUG-only
     assert capsys.readouterr().out == ""
-
-
-# --- health -------------------------------------------------------------
 
 
 def test_live_is_public_and_reports_the_package_version() -> None:
@@ -292,9 +276,6 @@ async def test_real_checks_use_engine_and_docker_ping(
     assert "SELECT 1" in str(Conn.execute.await_args.args[0])  # type: ignore[union-attr]
 
 
-# --- Docker resilience --------------------------------------------------
-
-
 def test_app_starts_and_serves_while_docker_is_down(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -368,3 +349,16 @@ def test_docker_reconnects_after_the_daemon_returns(
     DockerClient._last_failure = None  # skip the retry backoff window
     DockerClient.ping()
     assert DockerClient._client is not None
+
+
+def test_sqlalchemy_engine_logger_is_capped_even_at_debug() -> None:
+    names = ("sqlalchemy", "sqlalchemy.engine", "alembic")
+    before = {n: logging.getLogger(n).level for n in names}
+    try:
+        configure_logging("DEBUG")
+        assert not logging.getLogger("sqlalchemy.engine").isEnabledFor(logging.INFO)
+        assert logging.getLogger("sqlalchemy.engine").level >= logging.WARNING
+    finally:
+        configure_logging(settings.log_level)
+        for n, level in before.items():
+            logging.getLogger(n).setLevel(level)

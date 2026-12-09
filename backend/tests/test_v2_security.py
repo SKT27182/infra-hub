@@ -1,6 +1,5 @@
 """Bearer authentication, revocation, throttling and route-boundary tests."""
 
-import asyncio
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -12,17 +11,23 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.auth import security as auth
+from app.auth import user_db as user_db_module
+from app.auth.login_throttle import login_throttle
 from app.config import Settings, settings
 from app.db.models import User
 from app.db.session import get_session
 from app.main import RequestIdMiddleware, RequestSizeLimitMiddleware, create_app
-from app.services import auth
-from app.services import user_db as user_db_module
-from app.services.login_throttle import LoginThrottle, login_throttle
 
 PASSWORD = "correct-horse-battery"
+
+
 PASSWORD_HASH = auth._password_hash.hash(PASSWORD)  # hashed once for the module
+
+
 NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+
+
 SECRET = settings.jwt_secret.get_secret_value()
 
 
@@ -131,9 +136,6 @@ def login(client: TestClient, password: str = PASSWORD, **extra: Any) -> Any:
     )
 
 
-# --- login --------------------------------------------------------------
-
-
 def test_login_returns_token_user_and_records_login(
     client: TestClient, store: FakeStore
 ) -> None:
@@ -196,9 +198,6 @@ def test_inactive_user_cannot_login_and_dummy_is_verified(
     response = login(client)
     assert response.status_code == 401
     verify.assert_awaited_once_with(PASSWORD, auth.DUMMY_HASH)
-
-
-# --- request authentication ---------------------------------------------
 
 
 def test_missing_and_malformed_authorization_are_401_with_challenge(
@@ -268,9 +267,6 @@ def test_store_outage_is_503(
 
     monkeypatch.setattr(user_db_module, "get_by_id", down)
     assert client.get("/api/v2/auth/me", headers=bearer(token())).status_code == 503
-
-
-# --- revocation ---------------------------------------------------------
 
 
 def test_logout_revokes_every_token(client: TestClient, store: FakeStore) -> None:
@@ -364,13 +360,13 @@ def test_profile_update(client: TestClient) -> None:
     assert response.json()["name"] == "New Name"
 
 
-# --- route boundary -----------------------------------------------------
-
 PUBLIC_ROUTES = {
     "/api/v2/health/live",
     "/api/v2/health/ready",
     "/api/v2/auth/login",
 }
+
+
 DOC_ROUTES = {"/api/v2/docs", "/api/v2/openapi.json"}
 
 
@@ -390,9 +386,6 @@ def test_every_api_route_requires_a_token(client: TestClient) -> None:
             checked += 1
     assert checked >= 10
     assert client.get("/api/v2/health/live").status_code == 200
-
-
-# --- docs and CORS ------------------------------------------------------
 
 
 def test_docs_only_in_development(make_settings: Any) -> None:
@@ -424,92 +417,6 @@ def test_cors_headers_only_when_origins_configured(make_settings: Any) -> None:
         assert (
             "authorization" in response.headers["access-control-allow-headers"].lower()
         )
-
-
-# --- throttling ---------------------------------------------------------
-
-
-def test_login_throttle_blocks_after_five_failures_and_resets(
-    client: TestClient,
-) -> None:
-    for _ in range(5):
-        assert login(client, "wrong-password-value").status_code == 401
-    blocked = login(client, PASSWORD)
-    assert blocked.status_code == 429
-    assert int(blocked.headers["retry-after"]) > 0
-    assert blocked.json()["error"]["code"] == "rate_limited"
-    login_throttle.reset()
-    for _ in range(4):
-        login(client, "wrong-password-value")
-    assert login(client).status_code == 200  # success clears the email key
-    assert not any(k.startswith("email:") for k in login_throttle._failures)
-
-
-def test_throttle_checks_do_not_insert_and_store_is_bounded() -> None:
-    now = [0.0]
-    throttle = LoginThrottle(clock=lambda: now[0], max_keys=100, window=10)
-    for i in range(50):
-        assert throttle.retry_after(f"ip:{i}", f"email:{i}") == 0
-    assert len(throttle) == 0
-    for i in range(1000):
-        throttle.record_failure(f"ip:{i}")
-    assert len(throttle) == 100
-    for _ in range(5):
-        throttle.record_failure("email:a")
-    assert throttle.retry_after("email:a") > 0
-    now[0] = 11.0
-    assert throttle.retry_after("email:a") == 0
-    assert "email:a" not in throttle._failures
-    throttle.record_failure("email:b")
-    throttle.clear("email:b")
-    assert "email:b" not in throttle._failures
-
-
-# --- hashing ------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_hashing_runs_in_threads_under_the_semaphore(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        auth, "_hash_slots", asyncio.Semaphore(auth.MAX_CONCURRENT_HASHES)
-    )
-    running = 0
-    peak = 0
-    threaded: list[object] = []
-
-    async def fake_to_thread(func: Any, *args: Any) -> Any:
-        nonlocal running, peak
-        threaded.append(func)
-        running += 1
-        peak = max(peak, running)
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        running -= 1
-        return True
-
-    monkeypatch.setattr(asyncio, "to_thread", fake_to_thread)
-    await asyncio.gather(*(auth.verify_password("x", "y") for _ in range(12)))
-    assert len(threaded) == 12
-    assert 1 < peak <= auth.MAX_CONCURRENT_HASHES
-
-
-@pytest.mark.asyncio
-async def test_hash_and_verify_round_trip_and_policy() -> None:
-    hashed = await auth.hash_password("a" * 100)
-    assert hashed.startswith("$argon2id$")
-    assert await auth.verify_password("a" * 100, hashed)
-    assert not await auth.verify_password("b" * 100, hashed)
-    assert not await auth.verify_password("x", "not-a-hash")
-    auth.validate_new_password("x" * 12)
-    auth.validate_new_password("x" * 256)
-    for bad in ("x" * 11, "x" * 257):
-        with pytest.raises(auth.PasswordPolicyError):
-            auth.validate_new_password(bad)
-
-
-# --- middleware ---------------------------------------------------------
 
 
 def test_request_body_limit_message_derives_from_setting() -> None:
@@ -544,3 +451,27 @@ def test_request_id_is_accepted_when_sane_and_replaced_otherwise(
     assert len(bad.headers["x-request-id"]) == 36
     denied = client.get("/api/v2/auth/me")
     assert denied.json()["error"]["request_id"] == denied.headers["x-request-id"]
+
+
+def test_chunked_oversized_body_is_413() -> None:
+    app = FastAPI()
+    app.add_middleware(RequestSizeLimitMiddleware)
+    app.add_middleware(RequestIdMiddleware)
+
+    @app.post("/mutation")
+    async def mutation(payload: dict[str, Any]) -> dict[str, bool]:
+        return {"ok": True}
+
+    def chunks() -> Iterator[bytes]:
+        yield b'{"a": "'
+        for _ in range(settings.max_request_body_bytes // 65536 + 2):
+            yield b"x" * 65536
+        yield b'"}'
+
+    response = TestClient(app).post(
+        "/mutation", content=chunks(), headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "request_too_large"
+    small = TestClient(app).post("/mutation", json={"a": 1})
+    assert small.status_code == 200

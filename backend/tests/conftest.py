@@ -78,6 +78,6 @@ def make_settings(
 @pytest.fixture(autouse=True)
 def reset_login_throttle() -> None:
     """Keep the process-wide login throttle isolated between tests."""
-    from app.services.login_throttle import login_throttle
+    from app.auth.login_throttle import login_throttle
 
     login_throttle.reset()
