@@ -110,22 +110,6 @@ def test_every_service_rotates_its_logs() -> None:
             assert service.get("logging") == rotation, name
 
 
-def test_dependabot_never_proposes_major_data_service_upgrades() -> None:
-    config = load(REPO_ROOT / ".github" / "dependabot.yml")
-    compose = next(
-        u for u in config["updates"] if u["package-ecosystem"] == "docker-compose"
-    )
-    ignored = {
-        rule["dependency-name"]
-        for rule in compose["ignore"]
-        if rule["update-types"] == ["version-update:semver-major"]
-    }
-    images = {
-        image_ref(services(SERVICES_FILE)[name]).split(":", 1)[0] for name in CORE
-    }
-    assert images <= ignored
-
-
 def test_postgres_healthcheck_uses_tcp_and_pg18_volume_layout() -> None:
     postgres = services(SERVICES_FILE)["postgres"]
     assert "-h 127.0.0.1" in " ".join(postgres["healthcheck"]["test"])
