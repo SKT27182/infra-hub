@@ -1,28 +1,35 @@
-# Weekly update PRs. Review them; never auto-merge.
+# Monthly, few PRs at a time: every PR runs the full CI and uses Actions quota.
+# Review them; never auto-merge.
 version: 2
 updates:
   - package-ecosystem: uv
     directory: /backend
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
     commit-message: { prefix: "chore(backend)" }
     groups:
       python-minor: { update-types: [minor, patch] }
 
   - package-ecosystem: npm # also handles pnpm
     directory: /frontend
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
     commit-message: { prefix: "chore(frontend)" }
     groups:
       frontend-minor: { update-types: [minor, patch] }
 
   - package-ecosystem: docker # Dockerfile base images
     directory: /infra
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
     commit-message: { prefix: "chore(infra)" }
+    groups:
+      docker-minor: { update-types: [minor, patch] }
 
   - package-ecosystem: docker-compose # images in the Compose files
     directory: /infra
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
     commit-message: { prefix: "chore(infra)" }
     groups:
       compose-minor: { update-types: [minor, patch] }
@@ -47,5 +54,6 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
     commit-message: { prefix: "chore(general)" }

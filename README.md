@@ -144,7 +144,7 @@ make api-types         # regenerate frontend/src/lib/api-schema.d.ts after chang
 
 `make check` fails when the generated API types are stale. Run `make audit` after changing dependencies and before a release.
 
-CI runs on pushes to `main` and on pull requests into `main`. Dependabot opens weekly update pull requests; major versions of the data services are excluded because they can need a data migration. When it updates Black, set the same version in `.pre-commit-config.yaml`.
+CI runs on pushes to `main` and on pull requests into `main`. Dependabot opens monthly update pull requests; major versions of the data services are excluded because they can need a data migration. When it updates Black, set the same version in `.pre-commit-config.yaml`.
 
 ## Production
 
