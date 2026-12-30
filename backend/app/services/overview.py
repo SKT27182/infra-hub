@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 
 from app.schemas import OverviewMetric, ServiceOverview, ServicesOverviewResponse
 
@@ -27,7 +28,11 @@ METRIC_LABELS = {
 class OverviewCache:
     """Tiny in-process TTL cache so dashboard polling does not hammer services."""
 
-    def __init__(self, ttl: float = CACHE_TTL_SECONDS, clock=time.monotonic) -> None:  # type: ignore[no-untyped-def]
+    def __init__(
+        self,
+        ttl: float = CACHE_TTL_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._ttl = ttl
         self._clock = clock
         self._value: ServicesOverviewResponse | None = None

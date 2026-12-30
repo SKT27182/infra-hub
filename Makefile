@@ -25,7 +25,7 @@ endif
 
 .PHONY: api-types api-types-check help configure setup data-dirs up down ps infra-logs bootstrap migrate dev start stop restart status health \
 	logs logs-backend logs-frontend prod-build prod-data-dirs prod-up prod-down prod-logs prod-config \
-	format lint typecheck test test-integration check hooks pre-commit reset \
+	format lint typecheck test test-integration check audit hooks pre-commit reset \
 	users user-create user-password user-disable user-enable
 
 help: ## Show this help and the service URLs
@@ -166,6 +166,10 @@ check: ## Everything CI runs; never modifies files
 	$(MAKE) --no-print-directory typecheck
 	$(MAKE) --no-print-directory test
 	cd frontend && pnpm build
+
+audit: ## Check locked dependencies for known vulnerabilities (needs network; not in check)
+	cd backend && uv audit --locked --preview-features audit-command
+	cd frontend && pnpm audit
 
 hooks: ## Install the git pre-commit hook (pre-commit lives in the backend venv)
 	uv run --locked --project backend pre-commit install --install-hooks

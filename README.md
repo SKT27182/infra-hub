@@ -137,11 +137,14 @@ make check             # format check, API-types check, lint, typecheck, unit te
 make format            # black + prettier (modifies files)
 make hooks             # install the git pre-commit hook
 make pre-commit        # run every hook on all files
+make audit             # known vulnerabilities in locked dependencies (needs network; not part of make check)
 make test-integration  # tests against the live dev PostgreSQL (needs make up bootstrap)
 make api-types         # regenerate frontend/src/lib/api-schema.d.ts after changing backend schemas
 ```
 
-`make check` fails when the generated API types are stale.
+`make check` fails when the generated API types are stale. Run `make audit` after changing dependencies and before a release.
+
+CI runs on pushes to `main` and on pull requests into `main`. Dependabot opens weekly update pull requests; major versions of the data services are excluded because they can need a data migration. When it updates Black, set the same version in `.pre-commit-config.yaml`.
 
 ## Production
 

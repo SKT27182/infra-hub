@@ -269,6 +269,7 @@ def test_makefile_has_no_env_parsing_and_covers_the_contract() -> None:
         "test",
         "test-integration",
         "check",
+        "audit",
         "hooks",
         "pre-commit",
         "reset",

@@ -28,7 +28,9 @@ from app.services.mongodb.schemas import (
     MongoQueryResponse,
 )
 from app.services.neo4j.schemas import (
+    Neo4jCypherResult,
     Neo4jNamesResult,
+    Neo4jNodeCountsResult,
     Neo4jQueryRequest,
     Neo4jQueryResponse,
 )
@@ -343,11 +345,12 @@ async def query_qdrant(
 
 
 @router.post("/neo4j/query", response_model=Neo4jQueryResponse)
-async def query_neo4j(payload: Neo4jQueryRequest):  # type: ignore[no-untyped-def]
+async def query_neo4j(
+    payload: Neo4jQueryRequest,
+) -> Neo4jNamesResult | Neo4jNodeCountsResult | Neo4jCypherResult:
     match payload.action:
         case "list_labels" | "list_relationship_types":
-            result: Neo4jNamesResult = await neo4j.list_names(payload.action)
-            return result
+            return await neo4j.list_names(payload.action)
         case "node_counts":
             return await neo4j.node_counts()
         case "run_cypher":
@@ -355,8 +358,14 @@ async def query_neo4j(payload: Neo4jQueryRequest):  # type: ignore[no-untyped-de
 
 
 @router.post("/opensearch/query", response_model=OpenSearchQueryResponse)
-async def query_opensearch(  # type: ignore[no-untyped-def]
+async def query_opensearch(
     payload: OpenSearchQueryRequest,
+) -> (
+    OpenSearchHealthResult
+    | OpenSearchIndicesResult
+    | OpenSearchIndexInfoResult
+    | OpenSearchHitsResult
+    | OpenSearchSuggestResult
 ):
     match payload.action:
         case "cluster_health":

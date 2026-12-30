@@ -41,11 +41,8 @@ class BaseService(ABC):
     """
     Abstract base class for all managed services.
 
-    To add a new service:
-    1. Create a new file in services/
-    2. Inherit from BaseService
-    3. Implement get_info
-    4. Register in main.py lifespan handler
+    To add a new service, follow docs/ADDING_A_SERVICE.md: each service is a
+    package under app/services/ whose adapter is registered in registry.py.
     """
 
     # Service identification

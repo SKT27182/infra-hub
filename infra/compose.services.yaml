@@ -21,6 +21,14 @@
 # pgadmin             5050   0      0750
 # redisinsight        1000   1000   0750
 
+# Rotate container logs: json-file keeps everything forever by default.
+# YAML anchors do not cross files; keep compose.prod.yaml in sync (tested).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   # Only this one-shot container mounts the parent directory. Make creates that
   # parent as the invoking user; each service mounts only its own prepared folder.
@@ -28,6 +36,7 @@ services:
     image: alpine:3.23.0@sha256:51183f2cfa6320055da30872f211093f9ff1d3cf06f39a0bdb212314c5dc7375
     user: "0:0"
     restart: "no"
+    logging: *logging
     network_mode: none
     read_only: true
     cap_drop: ["ALL"]
@@ -81,6 +90,7 @@ services:
     image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     container_name: infra-postgres
     restart: unless-stopped
+    logging: *logging
     depends_on:
       data-init:
         condition: service_completed_successfully
@@ -111,6 +121,7 @@ services:
     image: redis:8.8.6@sha256:4fb35a1fc33647cd0079c451d700f9207dde8c0fcad590ec40c924ecf22aaf2c
     container_name: infra-redis
     restart: unless-stopped
+    logging: *logging
     depends_on:
       data-init:
         condition: service_completed_successfully
@@ -138,6 +149,7 @@ services:
     image: mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4
     container_name: infra-mongodb
     restart: unless-stopped
+    logging: *logging
     depends_on:
       data-init:
         condition: service_completed_successfully
@@ -172,6 +184,7 @@ services:
     image: qdrant/qdrant:v1.20.3@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649
     container_name: infra-qdrant
     restart: unless-stopped
+    logging: *logging
     depends_on:
       data-init:
         condition: service_completed_successfully
@@ -211,6 +224,7 @@ services:
     image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     container_name: infra-rustfs
     restart: unless-stopped
+    logging: *logging
     depends_on:
       data-init:
         condition: service_completed_successfully
@@ -251,13 +265,15 @@ services:
     image: neo4j:2026.10.2-community@sha256:b7e43b361ed07269cd64dc00bfc8127f61606062dcf42fbbf12527071419bcd7
     container_name: infra-neo4j
     restart: unless-stopped
+    logging: *logging
     depends_on:
       data-init:
         condition: service_completed_successfully
     environment:
       NEO4J_AUTH: ${NEO4J_USER:?NEO4J_USER is required}/${NEO4J_PASSWORD:?NEO4J_PASSWORD is required}
-      # The APOC plugin is downloaded at container start (needs network; not
-      # reproducible byte-for-byte). Remove if APOC is not needed.
+      # APOC core ships inside the pinned image (/var/lib/neo4j/labs) and is
+      # copied from there at start: no download, version fixed by the digest.
+      # Other plugins (e.g. apoc-extended) would be downloaded unpinned.
       NEO4J_PLUGINS: '["apoc"]'
     ports:
       - "${SERVICE_BIND_HOST:-127.0.0.1}:${NEO4J_HTTP_PORT:-7474}:7474"
@@ -292,6 +308,7 @@ services:
     image: opensearchproject/opensearch:3.10.0@sha256:02d6d6e40c820ae08233b60540aa5d3d9364d64e2dc724e38d6c8c794879b2a0
     container_name: infra-opensearch
     restart: unless-stopped
+    logging: *logging
     depends_on:
       data-init:
         condition: service_completed_successfully
@@ -336,6 +353,7 @@ services:
     container_name: infra-pgadmin
     profiles: ["admin"]
     restart: unless-stopped
+    logging: *logging
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:?PGADMIN_EMAIL is required}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?PGADMIN_PASSWORD is required}
@@ -367,6 +385,7 @@ services:
     container_name: infra-redisinsight
     profiles: ["admin"]
     restart: unless-stopped
+    logging: *logging
     environment:
       RI_REDIS_HOST: redis
       RI_REDIS_PORT: "6379"
@@ -398,6 +417,7 @@ services:
     container_name: infra-mongo-express
     profiles: ["admin"]
     restart: unless-stopped
+    logging: *logging
     environment:
       ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_USER:?MONGO_USER is required}
       ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_PASSWORD:?MONGO_PASSWORD is required}
@@ -411,7 +431,8 @@ services:
       timeout: 5s
       retries: 5
     depends_on:
-      - mongodb
+      mongodb:
+        condition: service_healthy
     networks:
       - infra-network
 
@@ -420,6 +441,7 @@ services:
     container_name: infra-opensearch-dashboards
     profiles: ["admin"]
     restart: unless-stopped
+    logging: *logging
     environment:
       OPENSEARCH_HOSTS: '["http://opensearch:9200"]'
       DISABLE_SECURITY_DASHBOARDS_PLUGIN: "true"

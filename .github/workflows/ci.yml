@@ -1,9 +1,11 @@
 name: CI
 
+# Pushes to main and pull requests into main only.
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -23,6 +25,7 @@ jobs:
       # uv picks the Python version from .python-version.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.13" # keep equal to infra/backend.Dockerfile
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -49,6 +52,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.13" # keep equal to infra/backend.Dockerfile
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -86,6 +90,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.13" # keep equal to infra/backend.Dockerfile
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -96,15 +101,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-      - name: Audit locked runtime dependencies (Python)
-        run: |
-          uv export --directory backend --locked --no-dev --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt"
-      - name: Audit production dependencies (frontend)
-        run: pnpm --dir frontend audit --prod
+      - name: Audit locked dependencies
+        run: make audit
       - name: Static analysis (bandit)
         working-directory: backend
-        run: uvx --from 'bandit[toml]' bandit -c pyproject.toml -r . -ll
+        run: uvx --from 'bandit[toml]==1.9.4' bandit -c pyproject.toml -r . -ll
 
   containers:
     runs-on: ubuntu-latest
